@@ -378,7 +378,7 @@ func TestJSONSelectedWarningsRemainVisible(t *testing.T) {
 	}{
 		{model.Options{JSON: true, Select: "id,status"}, model.Row{"warning": "Do not repeat the action"}, true},
 		{model.Options{JSON: true, Select: "id,warning"}, model.Row{"warning": "Do not repeat the action"}, false},
-		{model.Options{JSON: true, Select: "id"}, model.Row{"results": []model.Row{}, "warning": "Do not repeat the action"}, false},
+		{model.Options{JSON: true, Select: "id"}, model.Row{"results": []model.Row{}, "warning": "Do not repeat the action"}, true},
 		{model.Options{JSON: true, ResultsOnly: true}, model.Row{"results": []model.Row{}, "warning": "Do not repeat the action"}, true},
 	} {
 		if got := warningToStderr(&tc.opts, tc.result); got != tc.want {
@@ -418,5 +418,96 @@ func TestMultilineBodyKeepsTabsButRemovesTerminalControls(t *testing.T) {
 	}
 	if got := out.String(); got != "one\ttwo\nthree [2J\n" {
 		t.Fatal(got)
+	}
+}
+
+func TestBoundedDiscoveryCLI(t *testing.T) {
+	clean(t)
+	good := [][]string{
+		{"mail", "search", "snow", "--folder", "INBOX", "--folder", "Sent", "--cc", "a@example.org", "--participant", "b@example.org", "--has-attachment", "--no-body", "--scan-limit", "12"},
+		{"mail", "thread", "--id", "opaque", "--scope", "conversation", "--complete"},
+		{"--backend", "apple-mail", "--account", "reader@example.org", "mail", "thread", "--id", "opaque"},
+	}
+	for _, args := range good {
+		raw := run(t, 0, append(args, "--dry-run", "--json")...)
+		var row model.Row
+		if err := json.Unmarshal([]byte(raw), &row); err != nil {
+			t.Fatal(raw)
+		}
+		if row["scanLimit"] == nil || row["filters"] == nil || row["folders"] == nil {
+			t.Fatal(row)
+		}
+	}
+	for _, line := range []string{
+		"mail thread", "mail thread X --id Y", "mail thread --id=", "mail thread --id X --body-format text",
+		"mail search --scope conversation --folder INBOX", "mail search --scope all", "mail search --scope=",
+		"mail search --scan-limit 0", "mail search --scan-limit 10001", "mail search --folder=",
+		"mail search --cc=", "mail search --cc a --cc b", "mail search --participant=",
+		"mail search --no-body --cursor X", "mail thread X --after=", "mail thread X --before invalid",
+	} {
+		run(t, 2, append(strings.Fields(line), "--dry-run")...)
+	}
+	args := []string{"mail", "search", "--dry-run"}
+	for i := 0; i < 33; i++ {
+		args = append(args, "--folder", "INBOX")
+	}
+	run(t, 2, args...)
+}
+
+func TestRepeatedPolicyRestrictions(t *testing.T) {
+	clean(t)
+	for _, args := range [][]string{
+		{"--enable-commands", "mail.get", "--enable-commands", "mail.search"},
+		{"--enable-commands-exact", "mail.get", "--enable-commands-exact", "mail.search"},
+		{"--disable-commands", "mail.search", "--disable-commands", "mail.get"},
+	} {
+		run(t, 1, append(args, "mail", "search", "--dry-run")...)
+	}
+}
+
+func TestWrapDiscoveryMetadata(t *testing.T) {
+	row := model.Row{"results": []model.Row{{"id": "opaque", "locations": []model.Row{{"id": "other", "parentFolderId": "<evil>"}}, "cc": []string{"<address>"}}}, "searchedFolders": []string{"<folder>"}, "failedFolders": []string{"<failed>"}, "warning": "<warning>"}
+	var out bytes.Buffer
+	if err := render(&out, &model.Options{JSON: true, WrapUntrusted: true}, row); err != nil {
+		t.Fatal(err)
+	}
+	if row["results"].([]model.Row)[0]["locations"].([]model.Row)[0]["id"] != "other" {
+		t.Fatal(row)
+	}
+	for _, key := range []string{"searchedFolders", "failedFolders", "warning"} {
+		if !strings.Contains(cell(row[key]), "untrusted") {
+			t.Fatal(row)
+		}
+	}
+	if !warningToStderr(&model.Options{JSON: true, Select: "id"}, row) {
+		t.Fatal("selection must preserve warnings")
+	}
+}
+
+func TestRepeatedSafetyRestrictions(t *testing.T) {
+	clean(t)
+	run(t, 1, "mail", "mark", "ID", "--read", "--no-write", "--no-write=false", "--force")
+	run(t, 1, "mail", "send", "--to", "a@example.org", "--subject", "x", "--no-send", "--no-send=false", "--force")
+}
+
+func TestRepeatedDryRunRestriction(t *testing.T) {
+	clean(t)
+	got := run(t, 0, "mail", "mark", "ID", "--read", "--dry-run", "--dry-run=false", "--json")
+	if !strings.Contains(got, `"dryRun":true`) {
+		t.Fatal(got)
+	}
+	t.Setenv("YHMCLI_DRY_RUN", "true")
+	got = run(t, 0, "mail", "mark", "ID", "--read", "--dry-run=false", "--json")
+	if !strings.Contains(got, `"dryRun":true`) {
+		t.Fatal(got)
+	}
+}
+
+func TestProjectedHeaderPreview(t *testing.T) {
+	clean(t)
+	s := run(t, 0, "--backend", "apple-mail", "--account", "fixture@example.org", "--no-write", "--no-send", "--no-input", "--json", "--select", "isRead,flag", "--timeout", "180", "mail", "search", "--scope", "conversation", "--no-body", "--scan-limit", "50", "--top", "150", "--dry-run")
+	var out map[string]any
+	if json.Unmarshal([]byte(s), &out) != nil || out["dryRun"] != true || out["wouldChange"] != false || out["command"] != "mail.search" || len(out["roles"].([]any)) != 3 {
+		t.Fatal(s)
 	}
 }

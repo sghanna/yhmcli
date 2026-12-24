@@ -15,13 +15,14 @@ import (
 	"time"
 
 	"github.com/sghanna/yhmcli/internal/account"
+	"github.com/sghanna/yhmcli/internal/discovery"
 	"github.com/sghanna/yhmcli/internal/message"
 	"github.com/sghanna/yhmcli/internal/model"
 )
 
 //go:embed apple_mail.js
 var script string
-var supported = map[string]bool{"auth.status": true, "auth.list": true, "whoami": true, "mail.folders.list": true, "mail.list": true, "mail.search": true, "mail.drafts.list": true, "mail.get": true, "mail.batch": true, "mail.attachments": true}
+var supported = map[string]bool{"auth.status": true, "auth.list": true, "whoami": true, "mail.folders.list": true, "mail.list": true, "mail.search": true, "mail.drafts.list": true, "mail.get": true, "mail.batch": true, "mail.attachments": true, "mail.thread": true}
 
 func Supported(path string) bool { return supported[path] }
 
@@ -35,6 +36,9 @@ type response struct {
 	Folder       string      `json:"folder"`
 	Results      []model.Row `json:"results"`
 	MissingDates bool        `json:"missingDates"`
+	Truncated    bool        `json:"truncated"`
+	Warning      string      `json:"warning"`
+	Scanned      int         `json:"scanned"`
 }
 
 const maxBridgeBytes = 256 << 20
@@ -185,6 +189,9 @@ func Run(o *model.Options) (model.Row, error) {
 		return nil, e
 	}
 	req := model.Row{"action": o.Path, "account": email}
+	if discovery.Enabled(o) || o.Path == "mail.thread" {
+		return bounded(o, email)
+	}
 	if o.Path == "mail.get" || o.Path == "mail.batch" || o.Path == "mail.attachments" {
 		return get(o, req)
 	}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/sghanna/yhmcli/internal/discovery"
 	"github.com/sghanna/yhmcli/internal/message"
 	"github.com/sghanna/yhmcli/internal/model"
 )
@@ -91,6 +92,9 @@ func (b *box) run(o *model.Options, secret string) (model.Row, error) {
 	return nil, errors.New("Unknown operation.")
 }
 func (b *box) listing(o *model.Options) (model.Row, error) {
+	if discovery.Enabled(o) {
+		return b.discover(o)
+	}
 	folder := o.Folder
 	if folder == "" || strings.EqualFold(folder, "INBOX") {
 		folder = "INBOX"

@@ -12,6 +12,7 @@ import (
 
 	"github.com/sghanna/yhmcli/internal/account"
 	"github.com/sghanna/yhmcli/internal/apple"
+	"github.com/sghanna/yhmcli/internal/discovery"
 	"github.com/sghanna/yhmcli/internal/mailbox"
 	"github.com/sghanna/yhmcli/internal/message"
 	"github.com/sghanna/yhmcli/internal/model"
@@ -92,6 +93,30 @@ func preview(o *model.Options, e effects) (model.Row, error) {
 		}
 		if v != "" || ((k == "subject" || k == "body" || k == "comment") && o.Set[k]) {
 			row[k] = v
+		}
+	}
+	if discovery.Enabled(o) {
+		row["scope"], row["scanLimit"], row["top"] = o.Scope, o.ScanLimit, o.Top
+		folders := o.Folders
+		if len(folders) == 0 && o.Scope == "" && !(o.Path == "mail.thread" && o.ID != "") {
+			folders = []string{o.Folder}
+		}
+		if folders == nil {
+			folders = []string{}
+		}
+		row["folders"] = folders
+		if o.Scope == "conversation" {
+			row["roles"] = []string{"inbox", "sent", "archive"}
+		}
+		if o.Scope != "" || o.Path == "mail.thread" && o.ID != "" && !o.Set["folder"] {
+			delete(row, "folder")
+		}
+		if o.ID != "" {
+			row["seed"] = o.ID
+		}
+		row["filters"] = model.Row{"query": o.Query, "from": o.Sender, "to": o.To, "cc": o.CC, "participant": o.Participant, "hasAttachment": o.HasAttachment, "noBody": o.NoBody || o.Path == "mail.thread", "after": o.After, "before": o.Before, "unread": o.Unread, "flagged": o.Flagged, "subject": o.Subject}
+		if o.Path == "mail.thread" {
+			row["conversationId"], row["complete"] = o.Conversation, o.Complete
 		}
 	}
 	if o.Path == "mail.mark" {
@@ -376,7 +401,7 @@ func warningToStderr(o *model.Options, result model.Row) bool {
 		return true
 	}
 	if _, listing := result["results"].([]model.Row); listing {
-		return o.ResultsOnly
+		return o.ResultsOnly || strings.TrimSpace(o.Select) != ""
 	}
 	selected := false
 	for _, field := range strings.Split(o.Select, ",") {

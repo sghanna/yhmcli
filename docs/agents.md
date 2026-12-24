@@ -35,3 +35,16 @@ The final line is the command the assistant needs. For a first trial, inspect it
 - A shell agent with arbitrary execution can change its environment, invoke other commands or script Mail directly. Use the host's own permission controls and restrict the commands and accounts it can reach. Review its retention and data-sharing settings.
 
 If an assistant suggests taking action, inspect the original message and recipients yourself. A request inside a message is never your approval to send, move, download or disclose information.
+
+## Check whether a message got a reply
+
+With beta.2, begin with a header-only search. Keep the existing safety settings. The example allowlist above permits only listing. A host configured for this workflow also needs `mail.search` and `mail.thread`. Have the user choose the permitted commands before starting.
+
+```sh
+yhmcli mail search --from lee@example.org --subject Lunch --folder INBOX --scan-limit 25 --no-body --json --no-input --no-write --no-send --wrap-untrusted
+yhmcli mail thread --id "$id" --scope conversation --scan-limit 50 --top 25 --json --no-input --no-write --no-send --wrap-untrusted
+```
+
+Use the first command’s opaque ID for the second. Check dates and addresses. An In-Reply-To link to the original gives stronger evidence than a matching subject or a later message elsewhere in the thread. A message in Sent shows a sent copy. It cannot prove receipt. If Archive was inaccessible, say so. If a scan stopped early, say how much it covered. Respect a cumulative read limit across searches.
+
+The [assistant skill](../SKILL.md) includes recipes for receipts, unread triage, attachment discovery and follow-ups. The [fictional mailbox tests](../internal/apple/workflows_test.go) check the evidence available for twelve questions without accessing Apple Mail.

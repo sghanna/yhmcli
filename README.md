@@ -9,6 +9,16 @@ Find a receipt, catch up on unread mail or prepare a reply without leaving your 
 
 [Install](#install) · [First five messages](#read-your-first-five-messages) · [All 30 commands](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) · [Give feedback](#help-test-the-beta)
 
+## Follow a conversation across folders
+
+The local **1.0.0-beta.2** build can search Inbox, Sent and Archive together. The downloads below still provide beta.1. Run `yhmcli version` to check your build.
+
+```sh
+yhmcli mail search receipt --scope conversation --no-body --dry-run --json
+```
+
+The preview leaves your account untouched. With a selected account, use the [search and conversation guide](docs/commands.md#search-across-folders) to find a message, trace replies and check which folders the search covered. Apple Mail remains read-only.
+
 ## Install
 
 The downloads require **macOS 15 or later**. To find the right archive, open **Apple menu → About This Mac** and look for Chip or Processor.

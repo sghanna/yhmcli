@@ -31,6 +31,7 @@ type client struct {
 	conn    net.Conn
 	reader  *bufio.Reader
 	tag     int
+	broken  bool
 	timeout time.Duration
 }
 
@@ -121,6 +122,12 @@ func (c *client) read() (response, error) {
 func (c *client) tagName() string { return fmt.Sprintf("Y%06d", c.tag) }
 
 func (c *client) command(operation, command string, literal []byte) ([]response, error) {
+	// A timeout or malformed response may leave unread bytes. Only the
+	// matching tagged completion makes it safe to start another command.
+	if c.broken {
+		return nil, errTransport
+	}
+	c.broken = true
 	c.deadline()
 	c.tag++
 	tag := c.tagName()
@@ -161,6 +168,9 @@ func (c *client) command(operation, command string, literal []byte) ([]response,
 		}
 		if strings.HasPrefix(r.text, tag+" ") {
 			parts := strings.Fields(r.text)
+			if len(parts) >= 2 && (strings.EqualFold(parts[1], "OK") || strings.EqualFold(parts[1], "NO") || strings.EqualFold(parts[1], "BAD")) {
+				c.broken = false
+			}
 			if len(parts) < 2 || !strings.EqualFold(parts[1], "OK") {
 				return nil, fmt.Errorf("Yahoo rejected %s. Check the folder and server limits.", operation)
 			}

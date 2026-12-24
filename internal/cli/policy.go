@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sghanna/yhmcli/internal/discovery"
 	"github.com/sghanna/yhmcli/internal/message"
 	"github.com/sghanna/yhmcli/internal/model"
 )
@@ -70,6 +71,12 @@ func (r *request) settings() error {
 		{"enable-commands-exact", r.EnableCommandsExact, true, false},
 		{"enable-commands", r.allow, false, false}, {"disable-commands", r.deny, false, true},
 	} {
+
+		for _, value := range r.policyValues[rule.flag] {
+			if matches(r.Path, value, rule.exact) == rule.deny {
+				return errors.New("command outside the allowed set")
+			}
+		}
 		key := "YHMCLI_" + strings.ToUpper(strings.ReplaceAll(rule.flag, "-", "_"))
 		env, ok := os.LookupEnv(key)
 		if (ok && matches(r.Path, env, rule.exact) == rule.deny) ||
@@ -81,6 +88,54 @@ func (r *request) settings() error {
 }
 
 func validate(o *model.Options) error {
+	if o.Path == "mail.search" || o.Path == "mail.thread" {
+		if len(o.Folders) > 32 {
+			return errors.New("use at most 32 explicit folders")
+		}
+		if len(o.Folders) > 0 {
+			o.Folder = o.Folders[0]
+		}
+		if slices.ContainsFunc(o.Folders, func(s string) bool { return strings.TrimSpace(s) == "" }) {
+			return errors.New("supply non-empty folders")
+		}
+		if o.Scope != "" && o.Scope != "conversation" || o.Set["scope"] && o.Scope == "" {
+			return errors.New("use --scope conversation")
+		}
+		if o.Scope != "" && o.Set["folder"] {
+			return errors.New("choose --scope or explicit --folder")
+		}
+		if o.ScanLimit < 1 || o.ScanLimit > 10000 {
+			return errors.New("use --scan-limit of 1–10000")
+		}
+		if o.Set["participant"] && strings.TrimSpace(o.Participant) == "" {
+			return errors.New("supply a non-empty --participant filter")
+		}
+		if len(o.CC) > 1 || o.Set["cc"] && (len(o.CC) == 0 || strings.TrimSpace(o.CC[0]) == "") {
+			return errors.New("supply one non-empty --cc filter")
+		}
+		if o.Path == "mail.thread" {
+			if (o.ID == "") == (o.Conversation == "") {
+				return errors.New("supply either --id or a conversation ID")
+			}
+			if o.Set["id"] && o.ID == "" {
+				return errors.New("supply a non-empty --id")
+			}
+			for flag, value := range map[string]string{"after": o.After, "before": o.Before} {
+				if o.Set[flag] && value == "" {
+					return errors.New("supply non-empty dates")
+				}
+			}
+		}
+		if discovery.Enabled(o) {
+			if o.Set["cursor"] {
+				return errors.New("--cursor is unavailable for bounded discovery")
+			}
+			if o.Path == "mail.thread" && o.Set["body-format"] {
+				return errors.New("bounded threads return metadata; use mail get for bodies")
+			}
+		}
+	}
+
 	if o.Backend != "imap" && o.Backend != "apple-mail" {
 		return errors.New("choose imap or apple-mail for --backend")
 	}

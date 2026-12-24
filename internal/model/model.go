@@ -5,6 +5,10 @@ type Row = map[string]any
 
 // Options holds one CLI request. Path uses dot-separated names, e.g. mail.folders.list.
 type Options struct {
+	Folders                                                                                                    []string
+	Scope, Participant                                                                                         string
+	HasAttachment, NoBody                                                                                      bool
+	ScanLimit                                                                                                  int
 	Path, Account, Backend                                                                                     string
 	Timeout, Top                                                                                               int // seconds, number of rows
 	JSON, Plain, Concise, ResultsOnly, DryRun, Force, NoWrite, NoSend, NoInput, WrapUntrusted                  bool

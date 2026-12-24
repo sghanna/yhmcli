@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/sghanna/yhmcli/internal/model"
@@ -12,11 +13,12 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const Version = "1.0.0-beta.1"
+const Version = "1.0.0-beta.2"
 
 type request struct {
 	model.Options
-	allow, deny string
+	allow, deny  string
+	policyValues map[string][]string
 }
 
 func commandTree(r *request, invoke func() error) *cobra.Command {
@@ -44,15 +46,18 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 	g.BoolVar(&r.ResultsOnly, "results-only", false, "Return JSON rows without paging metadata")
 	g.StringVar(&r.Select, "select", os.Getenv("YHMCLI_SELECT"), "Return fields by name, separated with commas")
 	g.IntVar(&r.Timeout, "timeout", 60, "Network or Mail timeout in seconds (1–600)")
-	g.BoolVar(&r.DryRun, "dry-run", false, "Preview options offline with no changes or sends")
+	g.Var(&stickyBool{target: &r.DryRun}, "dry-run", "Preview options offline with no changes or sends")
+	g.Lookup("dry-run").NoOptDefVal = "true"
 	g.BoolVar(&r.Force, "force", false, "Confirm without a prompt. Review the operation first")
-	g.BoolVar(&r.NoWrite, "no-write", false, "Prevent changes, sending and file downloads")
-	g.BoolVar(&r.NoSend, "no-send", false, "Block sending while allowing drafts")
+	g.Var(&stickyBool{target: &r.NoWrite}, "no-write", "Prevent changes, sending and file downloads")
+	g.Lookup("no-write").NoOptDefVal = "true"
+	g.Var(&stickyBool{target: &r.NoSend}, "no-send", "Block sending while allowing drafts")
+	g.Lookup("no-send").NoOptDefVal = "true"
 	g.BoolVar(&r.NoInput, "no-input", false, "Never prompt in the terminal")
 	g.BoolVar(&r.WrapUntrusted, "wrap-untrusted", false, "Mark external text in structured output")
-	g.StringVar(&r.EnableCommandsExact, "enable-commands-exact", "", "Allow only specific commands, e.g. mail.list,mail.get")
-	g.StringVar(&r.allow, "enable-commands", "", "Allow command groups or commands, separated with commas")
-	g.StringVar(&r.deny, "disable-commands", "", "Block command groups or commands, separated with commas")
+	g.Var(&policyValue{target: &r.EnableCommandsExact, request: r, name: "enable-commands-exact"}, "enable-commands-exact", "Allow only specific commands, e.g. mail.list,mail.get")
+	g.Var(&policyValue{target: &r.allow, request: r, name: "enable-commands"}, "enable-commands", "Allow command groups or commands, separated with commas")
+	g.Var(&policyValue{target: &r.deny, request: r, name: "disable-commands"}, "disable-commands", "Block command groups or commands, separated with commas")
 
 	group := func(parent *cobra.Command, name, desc string) *cobra.Command {
 		c := &cobra.Command{Use: name, Short: desc}
@@ -138,18 +143,24 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 	search := leaf(mail, "search [QUERY]", "Find text in messages. Narrow slow searches with --from or --after")
 	folder(list)
 	listing(list)
-	folder(search)
+	discoveryFlags(search, r)
 	listing(search)
+	search.Flags().StringArrayVar(&r.CC, "cc", nil, "Filter by one copy recipient")
+	search.Flags().StringVar(&r.Participant, "participant", "", "Filter sender, to or cc")
+	search.Flags().BoolVar(&r.HasAttachment, "has-attachment", false, "Only messages with attachments")
 	listing(leaf(drafts, "list", "List saved drafts"))
 	get := leaf(mail, "get ID", "Read a message without marking it read")
 	get.Flags().StringVar(&r.Format, "format", "full", "full, text, html or eml")
 	get.Flags().StringVar(&r.Out, "out", "", "New file for --format eml")
 	batch := leaf(mail, "batch", "Read up to 20 messages in the same account")
 	batch.Flags().StringArrayVar(&r.IDs, "id", nil, "Message ID. Repeat or separate with commas")
-	thread := leaf(mail, "thread CONVERSATION", "Find related messages by conversation ID in one folder")
-	folder(thread)
+	thread := leaf(mail, "thread [CONVERSATION]", "Find related messages by conversation ID or --id across selected folders")
+	discoveryFlags(thread, r)
+	thread.Flags().StringVar(&r.ID, "id", "", "Seed message ID")
+	thread.Flags().StringVar(&r.After, "after", "", "Received on or after YYYY-MM-DD")
+	thread.Flags().StringVar(&r.Before, "before", "", "Received before YYYY-MM-DD")
 	top(thread, 50)
-	thread.Flags().BoolVar(&r.Complete, "complete", false, "Read every matching message in this folder")
+	thread.Flags().BoolVar(&r.Complete, "complete", false, "Remove the thread result cap, keeping any scan limit")
 	for _, c := range []*cobra.Command{thread, batch} {
 		c.Flags().StringVar(&r.BodyFormat, "body-format", "", "Include a text or html body")
 	}
@@ -211,4 +222,42 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 		}
 	}
 	return root
+}
+
+// Each supplied policy restriction remains binding, regardless of flag order.
+type policyValue struct {
+	target  *string
+	request *request
+	name    string
+}
+
+func (v *policyValue) String() string { return *v.target }
+func (v *policyValue) Type() string   { return "string" }
+func (v *policyValue) Set(s string) error {
+	*v.target = s
+	if v.request.policyValues == nil {
+		v.request.policyValues = map[string][]string{}
+	}
+	v.request.policyValues[v.name] = append(v.request.policyValues[v.name], s)
+	return nil
+}
+func discoveryFlags(c *cobra.Command, r *request) {
+	c.Flags().StringArrayVarP(&r.Folders, "folder", "f", nil, "Folder name or path (repeatable)")
+	c.Flags().StringVar(&r.Scope, "scope", "", "conversation: Inbox, Sent and Archive in this account")
+	c.Flags().IntVar(&r.ScanLimit, "scan-limit", 250, "Maximum candidates per folder (1–10000)")
+	c.Flags().Var(&stickyBool{target: &r.NoBody}, "no-body", "Use metadata only. Match query against sender or subject.")
+	c.Flags().Lookup("no-body").NoOptDefVal = "true"
+}
+
+// A restriction cannot be undone by a later duplicate flag.
+type stickyBool struct{ target *bool }
+
+func (v *stickyBool) String() string { return strconv.FormatBool(*v.target) }
+func (v *stickyBool) Type() string   { return "bool" }
+func (v *stickyBool) Set(s string) error {
+	b, err := strconv.ParseBool(s)
+	if err == nil {
+		*v.target = *v.target || b
+	}
+	return err
 }

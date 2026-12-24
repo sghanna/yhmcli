@@ -20,6 +20,7 @@ import (
 const testAccount = "wire@example.org"
 
 type fakeWire struct {
+	structures   map[uint32]string
 	fetchReply   string
 	searchReply  string
 	enabledCaps  string
@@ -199,6 +200,13 @@ func (w *fakeWire) serve(conn net.Conn) error {
 					}
 				}
 				if !match {
+					continue
+				}
+				if strings.Contains(upper, "BODYSTRUCTURE") {
+					structure := w.structures[u]
+					if structure != "" {
+						response += fmt.Sprintf("* 1 FETCH (UID %d BODYSTRUCTURE %s)\r\n", u, structure)
+					}
 					continue
 				}
 				if w.missingBody {

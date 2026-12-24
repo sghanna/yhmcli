@@ -1,6 +1,6 @@
 # Command reference
 
-`yhmcli` v1.0.0-beta.1 is the first public release of this Go Yahoo Mail client, a beta under testing. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
+`yhmcli` v1.0.0-beta.2 is a local development build. The published beta.1 downloads predate multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
 
 ## Find a command
 
@@ -28,10 +28,11 @@ yhmcli --backend apple-mail --account you@yahoo.com mail list --top 5
 | --- | --- | --- |
 | Account selection | Explicit address or the sole registered account | Explicit address required |
 | Account checks | Local registry, with optional IMAP login check | Selected account's local Mail configuration |
-| Read commands | All commands documented below | Folders, list, search, drafts list, get, batch and attachments |
+| Read commands | All commands documented below | Folders, list, search, drafts list, get, batch, attachments and header-based threads |
 | Writes and sending | Supported with confirmation | Unsupported |
-| Thread and delta | Supported | Unsupported |
-| Message order | Mailbox UID, reflecting addition to the folder | Received date, with native ID as a tie breaker |
+| Thread | Single-folder conversation or bounded header scan | Bounded header scan |
+| Delta | Requires UIDONLY | Unsupported |
+| One-folder listing order | Mailbox UID, reflecting addition to the folder | Received date, with native ID as a tie breaker |
 | Date filters | IMAP calendar days | Local calendar days |
 | Search query | Literal text across headers and body | Case-insensitive substring in subject, sender or message text |
 | EML source | Original bytes retrieved over IMAP | Mail's text representation, which may change 8-bit content |
@@ -202,6 +203,36 @@ yhmcli mail search --to reader@example.org --subject Invoice --after 2026-01-01 
 
 Search with the shared listing options. `QUERY` is optional and literal. It is not a provider-specific query language. Apple Mail searches can be slow when checking message bodies.
 
+### Search across folders
+
+The following examples use beta.2. Choose one account and backend first. Search the inbox, sent messages and archive together with `--scope conversation`. To choose specific folders, repeat `--folder` with paths from `mail folders list`. The two forms are mutually exclusive. An ordinary search still uses the selected folder, which defaults to Inbox.
+
+```sh
+yhmcli mail search receipt --scope conversation --no-body --json
+yhmcli mail search --folder INBOX --folder Archive --participant lee@example.org --json
+yhmcli mail search --cc team@example.org --has-attachment --scan-limit 50 --json
+```
+
+| Option | What it checks |
+| --- | --- |
+| `--cc TEXT` | One case-insensitive substring in a Cc address or display name |
+| `--participant TEXT` | A substring in From, To or Cc. It excludes Bcc. Check the actual addresses before attributing a reply. |
+| `--has-attachment` | Apple Mail’s attachment count or IMAP MIME structure. No file download. Inline and named parts can differ between providers. Apple Mail may not know about files in messages it has not downloaded. A zero count there is inconclusive. |
+| `--no-body` | Match free text against sender or subject only. Without it a literal query may also search message contents. Use `--from` or `--subject` for non-ASCII text in metadata-only IMAP searches. |
+| `--scan-limit N` | Inspect up to N candidate headers per folder. Default 250, range 1–10000. |
+| `--scope conversation` | Resolve Inbox, Sent and Archive in this account. Other folders require explicit paths. |
+
+These options, more than one explicit folder, and the new thread mode below use a bounded scan. Choose at most 32 explicit folders. Apple Mail inspects a window in Mail’s own collection order before applying filters. IMAP starts with recent matching UIDs and applies some filters locally. A date range limits matches. It cannot bring an older message into a truncated Apple Mail window. Check the reported scan bounds before interpreting results.
+
+The client merges matches by received time. Search defaults to newest first, with a global `--top` of 25. A matching Message-ID and identical full headers after line-ending normalization consolidate copies into one result with a `locations` array of folder and message IDs. Each location keeps its own read and flag state. Delivery headers can differ across copies without breaking a thread when the author, recipients, date, subject and reply headers agree. This comparison does not inspect bodies. Bounded scans reject `--cursor`. Existing one-folder searches without these options keep their original paging.
+
+Keep the JSON envelope when coverage matters.
+
+- `searchedFolders` and `failedFolders` show which folders responded and which could not be searched. Each entry in `failures` gives a folder and a reason code. If all fail, the command returns an error.
+- `coverage` gives the inspected count and scan truncation for each responding folder. `scanned` is the total for those folders. The outer `truncated` also accounts for the result limit.
+- `complete` is true only when the selected scan finished without reported gaps or truncation. It applies to the chosen folders and filters. Apple Mail can only see mail synced to this Mac. Missing headers and incomplete synchronization may hide connections.
+- Read `warning` and stderr. `--select` keeps the envelope. `--results-only` discards it. An incomplete empty result cannot establish that a message is absent.
+
 ## Read messages
 
 ### `mail get ID`
@@ -228,6 +259,19 @@ yhmcli mail batch --id "$first,$second" --body-format html --json
 
 Read 1–20 IDs, including IDs from different folders in the same account and backend. Repeat `--id` or separate IDs with commas. Optional `--body-format text|html` selects the body representation. Results follow input order. Missing messages return an `unavailable` row.
 
+### Follow a conversation from a message
+
+```sh
+yhmcli mail thread --id "$id" --scope conversation --scan-limit 100 --json
+yhmcli mail thread --id "$id" --folder INBOX --folder Sent --after 2026-01-01 --json
+```
+
+Use a row’s opaque `id` from the same account and backend. Without a folder choice, `--id` searches the original folder. Explicit folders must include that folder. The starting message takes one scan slot and remains the anchor even outside the date window. A missing, moved or stale starting message requires a new listing.
+
+On both backends, `--id` follows exact Message-ID, In-Reply-To and References links in both directions across the selected headers. A matching subject alone never joins messages. A shared reference can link messages even when the original is missing. Check `inReplyTo` for direct reply evidence. Results are oldest first, with a default `--top 50`. Use `--complete` to lift the result cap. The per-folder scan limit still applies.
+
+Apple Mail always uses header scans for threads. A positional conversation ID also uses a header scan in direct mode with multiple folders, `--scope`, `--no-body`, an explicit scan limit or dates. Choose exactly one starting ID form. Bounded threads omit bodies and reject `--body-format`. Use a separate authorized `mail get` for content.
+
 ### `mail thread CONVERSATION`
 
 ```sh
@@ -235,7 +279,7 @@ yhmcli mail thread "$conversationId" --folder INBOX --top 50 --body-format text 
 yhmcli mail thread "$conversationId" --folder INBOX --complete --json
 ```
 
-Direct mode only. Pass a message's `conversationId`. The command searches Message-ID, References and In-Reply-To in one folder, oldest first. `-f` or `--folder` selects that folder. `-n` or `--top` defaults to 50 and accepts 1–10000. `--body-format text|html` selects the body representation.
+In the original single-folder direct mode, pass a message’s `conversationId`. The command searches Message-ID, References and In-Reply-To in one folder, oldest first. `-f` or `--folder` selects that folder. `-n` or `--top` defaults to 50 and accepts 1–10000. `--body-format text|html` selects the body representation.
 
 Use an ASCII conversation ID. A full page without `--complete` triggers a warning because more messages may match. `--complete` fetches all matching messages and ignores the page-size limit for retrieval. It can use substantial memory. Missing or unrelated threading headers can leave messages outside the result. This is a folder-scoped header search, with no cross-folder conversation reconstruction.
 

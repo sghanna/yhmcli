@@ -49,6 +49,7 @@ function run() {
         if (request.cursorFolder && request.cursorFolder !== result.folder) return failure("stale");
         stage = "metadata";
         const messages = box.messages;
+        if (request.action === "mail.scan") return JSON.stringify(boundedScan(messages, request, result));
         const fold = value => (value || "").toLowerCase();
         const contains = (text, query) => !query || fold(text).includes(fold(query));
         const isFull = !!request.ids;
@@ -114,4 +115,126 @@ function run() {
     } catch (error) {
         return failure(Number(error.errorNumber) === -1743 ? "denied" : stage);
     }
+}
+
+// The bounded branch deliberately never calls collection-wide metadata getters.
+// Mail collection order is not assumed to be chronological. A partial window is
+// reported as truncated; the caller sorts only the inspected window.
+function boundedScan(messages, request, result) {
+    const fail = code => ({ok:false, code});
+    const limit = request.scanLimit;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10000 || request.ids || request.cursor)
+        return fail("metadata");
+    const total = messages.length;
+    if (!Number.isInteger(total) || total < 0) return fail("metadata");
+    const snapshots = [];
+    const visited = new Set();
+    const warnings = new Set();
+    const contains = (text, query) => !query || String(text || "").toLowerCase().includes(String(query).toLowerCase());
+    const validUID = uid => Number.isSafeInteger(uid) && uid > 0;
+    function state(msg) {
+        const uid = msg.id();
+        const read = msg.readStatus();
+        const flagged = msg.flaggedStatus();
+        const date = msg.dateReceived();
+        const stamp = date ? date.toISOString() : null;
+        const mid = msg.messageId() || "";
+        const subject = msg.subject() || "";
+        const sender = msg.sender() || "";
+        if (!validUID(uid) || typeof read !== "boolean" || typeof flagged !== "boolean")
+            throw new Error("invalid metadata");
+        return {uid, isRead:read, flagged, receivedDateTime:stamp,
+            internetMessageId:mid, subject, from:sender};
+    }
+    function unchanged(msg, before) {
+        return msg.exists() && JSON.stringify(state(msg)) === JSON.stringify(before);
+    }
+    function inspect(msg, expected, anchor) {
+        if (!msg.exists()) return "changed";
+        const before = state(msg);
+        if (expected !== null && before.uid !== expected) return "changed";
+        if (visited.has(before.uid)) return anchor ? "changed" : null;
+        // Only visited messages can have their headers, recipients or counts read.
+        visited.add(before.uid);
+        snapshots.push(before);
+        let row = Object.assign({}, before);
+        let available = true;
+        try {
+            row.headers = msg.allHeaders();
+            if (typeof row.headers !== "string" || !row.headers.trim()) {
+                available = false; warnings.add("Some message headers were unavailable.");
+            }
+            if (request.hasAttachment) {
+                const count = msg.mailAttachments.length;
+                if (!Number.isInteger(count) || count < 0) {
+                    available = false; warnings.add("Some attachment metadata was unavailable.");
+                } else row.hasAttachments = count > 0;
+            }
+        } catch (error) {
+            if (Number(error.errorNumber) === -1743) throw error;
+            available = false; warnings.add("Some message metadata was unavailable.");
+        }
+        let keep = available;
+        if (!anchor) {
+            if ((request.unread && before.isRead) || (request.flagged && !before.flagged) ||
+                !contains(before.from,request.sender) || !contains(before.subject,request.subject)) keep = false;
+            if (!before.receivedDateTime) {
+                keep = false; warnings.add("Some messages had no received date.");
+            } else {
+                const d = new Date(before.receivedDateTime);
+                const local = new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+                if ((request.after && local < request.after) || (request.before && local >= request.before)) keep = false;
+            }
+            if (keep && request.to && !msg.toRecipients.address().some(addr => contains(addr,request.to))) keep = false;
+            if (keep && request.query && !contains(before.subject,request.query) && !contains(before.from,request.query)) {
+                if (request.noBody) keep = false;
+                else {
+                    let text;
+                    try { text = msg.content(); }
+                    catch (error) { if (Number(error.errorNumber) === -1743) throw error; }
+                    if (typeof text !== "string" || !text.length) {
+                        keep = false;
+                        warnings.add("Some message text was unavailable.");
+                    } else if (!contains(text, request.query)) keep = false;
+                }
+            }
+        }
+        // Even filtered and unavailable rows must pass the same state guard.
+        if (!unchanged(msg,before)) return "changed";
+        if (keep) result.results.push(row);
+        return null;
+    }
+    if (request.seedUID !== undefined) {
+        if (!validUID(request.seedUID)) return fail("metadata");
+        const seed = messages.byId(request.seedUID);
+        if (seed.exists()) {
+            const error = inspect(seed,request.seedUID,true);
+            if (error) return fail(error);
+        }
+    }
+    for (let i=0; i<total && visited.size<limit; i++) {
+        const msg = messages[i];
+        // Read identity once to avoid inspecting an anchor twice. No other
+        // distinct message is inspected after the cap has been reached.
+        if (!msg.exists()) return fail("changed");
+        const id = msg.id();
+        if (!validUID(id)) return fail("metadata");
+        if (visited.has(id)) {
+            if (id !== request.seedUID) return fail("changed");
+            continue;
+        }
+        const error = inspect(msg,id,false);
+        if (error) return fail(error);
+    }
+    if (messages.length !== total) return fail("changed");
+    // Check every inspected message again after the complete scan, including
+    // filtered rows. This detects changes between individual reads too.
+    for (const before of snapshots) {
+        if (!unchanged(messages.byId(before.uid),before)) return fail("changed");
+    }
+    result.scanned = visited.size;
+    result.truncated = total > visited.size;
+    if (result.truncated) warnings.add("Scan limit reached; inspected Mail collection order, not the entire folder.");
+    result.warning = Array.from(warnings).join(" ");
+    return result;
 }

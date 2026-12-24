@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.0.0-beta.2 · Local build
+
+- Search selected folders together and follow a conversation from a message ID on either backend.
+- Filter by Cc, participant and attachment presence. Search headers without reading bodies.
+- Report per-folder coverage, skipped folders and truncated scans. Keep every location when consolidating matching headers.
+- Apply repeated command restrictions together. Preserve dry-run and write protections when switches repeat.
+
 ## 1.0.0-beta.1 · December 23, 2026
 
 First public beta, currently undergoing testing. A Go CLI for Yahoo Mail on macOS.

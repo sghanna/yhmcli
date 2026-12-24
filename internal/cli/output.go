@@ -84,6 +84,9 @@ func render(out io.Writer, o *model.Options, result model.Row) error {
 			selected = append(selected, f)
 		}
 	}
+	if o.DryRun && !listing && len(selected) > 0 && result["scanLimit"] != nil && !slices.ContainsFunc(selected, func(field string) bool { _, ok := result[field]; return ok }) {
+		selected = []string{"command", "dryRun", "wouldChange", "wouldSend", "wouldSaveFile", "scope", "scanLimit", "roles"}
+	}
 	for _, row := range rows {
 		if o.Concise {
 			delete(row, "body")
@@ -96,9 +99,24 @@ func render(out io.Writer, o *model.Options, result model.Row) error {
 			}
 			if o.WrapUntrusted {
 				switch k {
-				case "from", "to", "cc", "bcc", "subject", "body", "bodyPreview", "comment", "name", "displayName", "conversationId", "internetMessageId", "contentType", "recipients", "attachments", "parentFolderId", "saved", "flags", "delimiter":
+				case "from", "to", "cc", "bcc", "subject", "body", "bodyPreview", "comment", "name", "displayName", "conversationId", "internetMessageId", "contentType", "recipients", "attachments", "parentFolderId", "saved", "flags", "delimiter", "folder", "folders", "searchedFolders", "failedFolders", "warning", "warnings", "participant", "query", "inReplyTo":
 					row[k] = wrap(v)
+				case "locations", "filters":
+					row[k] = wrapMetadata(v)
 				}
+			}
+		}
+	}
+	if listing && o.WrapUntrusted {
+		if v, ok := result["failures"]; ok {
+			result["failures"] = wrapMetadata(v)
+		}
+		if v, ok := result["coverage"]; ok {
+			result["coverage"] = wrapMetadata(v)
+		}
+		for _, k := range []string{"searchedFolders", "failedFolders", "warning", "warnings", "folders"} {
+			if v, ok := result[k]; ok {
+				result[k] = wrap(v)
 			}
 		}
 	}
@@ -163,4 +181,36 @@ func render(out io.Writer, o *model.Options, result model.Row) error {
 	}
 	_, err := io.WriteString(out, buf.String())
 	return err
+}
+
+// Preserve structured locations and opaque IDs while labeling external strings.
+func wrapMetadata(v any) any {
+	switch x := v.(type) {
+	case model.Row:
+		out := model.Row{}
+		for k, v := range x {
+			if k == "id" || k == "seed" {
+				out[k] = v
+			} else {
+				out[k] = wrapMetadata(v)
+			}
+		}
+		return out
+	case []model.Row:
+		out := make([]model.Row, len(x))
+		for i, v := range x {
+			out[i] = wrapMetadata(v).(model.Row)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, v := range x {
+			out[i] = wrapMetadata(v)
+		}
+		return out
+	case string, []string:
+		return wrap(x)
+	default:
+		return v
+	}
 }
