@@ -91,6 +91,12 @@ Close this terminal window when you finish. Its settings won't follow you into a
 
 Use a fresh ID from the same account and connection. Searches cover the selected folder. An empty result doesn't establish that a message is missing from every folder. [Search tips and examples](docs/recipes.md)
 
+## Why Go?
+
+We wrote our private prototype in Python. For the public beta, we chose Go so you can download one executable for your Mac and run it without installing Python, Go or extra packages.
+
+We also timed each client’s `--version` command on one Apple silicon Mac. The Go client started and exited faster. That can add up when a script runs several commands in a row. A mailbox read still depends on how quickly Apple Mail or Yahoo responds.
+
 ## Coming from OLK?
 
 [OLK](https://github.com/rlrghb/olkcli) is our role model. We like how it makes everyday Outlook tasks easy to discover, then gives scripts and AI assistants the same vocabulary. We wrote yhmcli in Go and followed OLK's lead on command names, structured output and safety switches.
