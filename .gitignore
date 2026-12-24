@@ -1,0 +1,13 @@
+.private/
+.DS_Store
+.env
+.env.*
+/dist/
+/bin/
+/yhmcli
+*.test
+*.eml
+*.mbox
+*.log
+*.token
+downloads/
