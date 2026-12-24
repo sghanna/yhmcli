@@ -84,14 +84,7 @@ func Headers(raw []byte) model.Row {
 		facts["inReplyTo"] = replies
 	}
 	for _, field := range []string{"To", "Cc", "From"} {
-		var missing bool
-		if field == "From" {
-			missing = detail["from"] == ""
-		} else {
-			a, _ := detail[strings.ToLower(field)].([]string)
-			missing = len(a) == 0
-		}
-		if missing && strings.TrimSpace(h.Get(field)) != "" {
+		if _, err := message.ValidateAddresses(h.Values(field)); err != nil {
 			facts["_bad"+field] = true
 		}
 	}

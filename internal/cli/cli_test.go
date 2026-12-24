@@ -405,7 +405,8 @@ func TestJSONArgumentSyntaxErrorsAndTerminator(t *testing.T) {
 			t.Fatal("positional flag treated as output option", flag, out.String(), errOut.String())
 		}
 	}
-	if jsonArgument([]string{"--json", "--json=false"}) || jsonArgument([]string{"--json=false"}) {
+	flags := commandTree(&request{}, nil).PersistentFlags()
+	if jsonArgument([]string{"--json", "--json=false"}, flags) || jsonArgument([]string{"--json=false"}, flags) {
 		t.Fatal("explicit false ignored")
 	}
 }

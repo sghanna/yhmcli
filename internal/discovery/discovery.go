@@ -124,9 +124,6 @@ func Run(o *model.Options, seedFolder string, resolve func(role string) (string,
 				warn("An invalid message location was skipped.")
 				continue
 			}
-			if date(row).IsZero() {
-				warn("A received date was missing. Undated results appear last.")
-			}
 			if !matches(o, row, warn) {
 				continue
 			}
@@ -137,6 +134,13 @@ func Run(o *model.Options, seedFolder string, resolve func(role string) (string,
 		first := failures[0]["reason"]
 		if !slices.ContainsFunc(failures, func(f model.Row) bool { return f["reason"] != first }) {
 			return nil, Failure(first.(string))
+		}
+		if o.WrapUntrusted {
+			// Error output has no structured folder fields to label. Retain
+			// the local reason codes without reflecting external names.
+			for i, failure := range failures {
+				reasons[i] = failure["reason"].(string)
+			}
 		}
 		return nil, errors.New("No selected folder could be searched. " + strings.Join(reasons, ", "))
 	}
@@ -150,6 +154,9 @@ func Run(o *model.Options, seedFolder string, resolve func(role string) (string,
 		if err != nil {
 			return nil, err
 		}
+	}
+	if slices.ContainsFunc(candidates, func(row model.Row) bool { return date(row).IsZero() }) {
+		warn("A received date was missing. Undated results appear last.")
 	}
 	sort.SliceStable(candidates, func(i, j int) bool {
 		a, b := date(candidates[i]), date(candidates[j])
@@ -210,6 +217,11 @@ func matches(o *model.Options, row model.Row, warn func(string)) bool {
 				return true
 			}
 		}
+		return false
+	}
+	// IMAP already applies TO on the server. Mail supplies the header block,
+	// including display names, for each candidate in the bounded scan.
+	if o.Backend == "apple-mail" && len(o.To) > 0 && !contains("To", o.To[0]) {
 		return false
 	}
 	if len(o.CC) > 0 && !contains("Cc", o.CC[0]) {

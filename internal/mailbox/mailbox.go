@@ -25,7 +25,8 @@ type item struct {
 	uid   uint32
 	flags map[string]bool
 	raw   []byte
-	meta  string
+	date  time.Time
+	size  *uint64
 }
 
 func capabilities(rows []response) map[string]bool {
@@ -390,7 +391,7 @@ func (b *box) search(terms []string, top int, oldest bool, cursor uint32) ([]uin
 			if b.caps["PARTIAL"] {
 				if strings.HasPrefix(strings.ToUpper(r.text), "* ESEARCH ") {
 					m := partialPattern.FindStringSubmatch(r.text)
-					if found || m == nil || m[1] != b.c.tagName() || (m[2] != "" && m[2] != page) {
+					if found || m == nil || m[1] != b.c.tagName() || (m[2] != "" && !samePartialRange(m[2], page)) {
 						return nil, errors.New("Unexpected Yahoo search page. Results may be incomplete.")
 					}
 					// RFC 9394 uses PARTIAL (range NIL). Accept a bare, correctly
@@ -454,14 +455,101 @@ func (b *box) search(terms []string, top int, oldest bool, cursor uint32) ([]uin
 	return out, nil
 }
 
-var uidPattern = regexp.MustCompile(`(?i)\bUID ([0-9]+)\b`)
-var uidOnlyPattern = regexp.MustCompile(`(?i)^\* ([0-9]+) UIDFETCH \(`)
-var flagsPattern = regexp.MustCompile(`(?i)\bFLAGS \(([^)]*)\)`)
-var datePattern = regexp.MustCompile(`(?i)INTERNALDATE "([^"]+)"`)
-var fetchRowPattern = regexp.MustCompile(`(?i)^\* [0-9]+ (?:UID)?FETCH \(`)
-var literalBodyPattern = regexp.MustCompile(`(?i)\bBODY\[(?:HEADER)?\] \{[0-9]+\+?\}`)
-var quotedBodyPattern = regexp.MustCompile(`(?i)\bBODY\[(?:HEADER)?\] ("(?:\\.|[^"\\])*")`)
-var sizePattern = regexp.MustCompile(`(?i)RFC822.SIZE ([0-9]+)`)
+var fetchRowPattern = regexp.MustCompile(`(?i)^\* ([0-9]+) ((?:UID)?FETCH) \(`)
+
+func samePartialRange(got, want string) bool {
+	if got == want {
+		return true
+	}
+	bounds := strings.Split(want, ":")
+	return len(bounds) == 2 && got == bounds[1]+":"+bounds[0]
+}
+
+// Only top-level FETCH attributes can supply identity or metadata. In
+// particular, flag keywords, nested structures and body strings are data.
+func parseFetch(r response, uidOnly bool) (uint32, map[string]any, error) {
+	match := fetchRowPattern.FindStringSubmatch(r.text)
+	if match == nil {
+		return 0, nil, nil // unrelated response
+	}
+	bad := errors.New("Invalid FETCH response.")
+	var uid uint64
+	if strings.EqualFold(match[2], "UIDFETCH") {
+		var err error
+		uid, err = strconv.ParseUint(match[1], 10, 32)
+		if !uidOnly || err != nil || uid == 0 {
+			return 0, nil, bad
+		}
+	}
+	p := imapValues{text: r.text, pos: len(match[0]), literals: r.literals}
+	fields := map[string]any{}
+	for {
+		p.skipSpaces()
+		if p.pos >= len(p.text) {
+			return 0, nil, bad
+		}
+		if p.text[p.pos] == ')' {
+			p.pos++
+			break
+		}
+		key, _, ok := strings.Cut(p.text[p.pos:], " ")
+		if !ok || key == "" || strings.ContainsAny(key, "(){}\"") {
+			return 0, nil, bad
+		}
+		p.pos += len(key) + 1
+		key = strings.ToUpper(key)
+		if _, duplicate := fields[key]; duplicate {
+			return 0, nil, bad
+		}
+		p.skipSpaces()
+		if p.pos >= len(p.text) || p.text[p.pos] == ')' {
+			return 0, nil, bad
+		}
+		var value any
+		var err error
+		switch key {
+		case "BODY[]", "BODY[HEADER]":
+			// Avoid copying a potentially large literal through a Go string.
+			if p.text[p.pos] == '{' {
+				p.pos++
+				value, err = p.literalBytes()
+			} else {
+				quoted := p.text[p.pos] == '"'
+				value, err = p.value(0)
+				if value != nil {
+					s, ok := value.(string)
+					if !quoted || !ok {
+						return 0, nil, bad
+					}
+					value = []byte(s)
+				}
+			}
+		default:
+			value, err = p.value(0)
+		}
+		if err != nil {
+			return 0, nil, bad
+		}
+		fields[key] = value
+	}
+	if strings.TrimSpace(p.text[p.pos:]) != "" || p.literal != len(p.literals) {
+		return 0, nil, bad
+	}
+	if v, present := fields["UID"]; present {
+		s, _ := v.(string)
+		u, err := strconv.ParseUint(s, 10, 32)
+		if err != nil || u == 0 || uid != 0 && uid != u {
+			return 0, nil, bad
+		}
+		uid = u
+	}
+	// Unsolicited FLAGS updates can lack a UID. Only accept message data
+	// when its identity is known.
+	if uid == 0 && (fields["BODY[]"] != nil || fields["BODY[HEADER]"] != nil || fields["BODYSTRUCTURE"] != nil) {
+		return 0, nil, bad
+	}
+	return uint32(uid), fields, nil
+}
 
 func (b *box) fetch(uids []uint32, full bool) (map[uint32]item, error) {
 	items := map[uint32]item{}
@@ -492,51 +580,48 @@ func (b *box) fetch(uids []uint32, full bool) (map[uint32]item, error) {
 			return nil, e
 		}
 		for _, r := range rows {
-			if !fetchRowPattern.MatchString(r.text) {
+			u, fields, err := parseFetch(r, b.uidOnly)
+			if err != nil {
+				return nil, err
+			}
+			if !wanted[u] {
 				continue
 			}
-			var raw []byte
-			if len(r.literals) > 0 {
-				// We request one body section. Never treat a different
-				// extension's literal or a partial header as a whole message.
-				field := literalBodyPattern.FindString(r.text)
-				if len(r.literals) != 1 || field == "" || (full && !strings.HasPrefix(strings.ToUpper(field), "BODY[]")) {
-					continue
-				}
-				raw = r.literals[0]
-			} else {
-				match := quotedBodyPattern.FindStringSubmatchIndex(r.text)
-				if match == nil || (full && !strings.HasPrefix(strings.ToUpper(r.text[match[0]:]), "BODY[]")) {
-					continue
-				}
-				value, err := unquote(r.text[match[2]:match[3]])
-				if err != nil {
-					return nil, err
-				}
-				raw = []byte(value)
-				// Body text is untrusted and must not be parsed as FETCH metadata.
-				r.text = r.text[:match[2]] + `""` + r.text[match[3]:]
+			raw, ok := fields["BODY[]"].([]byte)
+			if !ok && !full {
+				raw, ok = fields["BODY[HEADER]"].([]byte)
 			}
-			m := uidPattern.FindStringSubmatch(r.text)
-			if m == nil && b.uidOnly {
-				m = uidOnlyPattern.FindStringSubmatch(r.text)
-			}
-			f := flagsPattern.FindStringSubmatch(r.text)
-			if m == nil || f == nil {
-				return nil, errors.New("Yahoo returned a message without a UID or flags.")
-			}
-			u, e := strconv.ParseUint(m[1], 10, 32)
-			if e != nil || u == 0 {
-				return nil, errors.New("Invalid UID in message response.")
-			}
-			if !wanted[uint32(u)] {
+			if !ok {
 				continue
+			}
+			flagValues, ok := fields["FLAGS"].([]any)
+			if !ok {
+				return nil, errors.New("Yahoo returned a message without flags.")
 			}
 			flags := map[string]bool{}
-			for _, v := range strings.Fields(f[1]) {
-				flags[strings.ToLower(v)] = true
+			for _, v := range flagValues {
+				if v == nil {
+					// NIL is a keyword inside FLAGS, not an absent value.
+					v = "nil"
+				}
+				flag, ok := v.(string)
+				if !ok {
+					return nil, errors.New("Invalid message flags.")
+				}
+				flags[strings.ToLower(flag)] = true
 			}
-			items[uint32(u)] = item{uint32(u), flags, raw, r.text}
+			it := item{uid: u, flags: flags, raw: raw}
+			if date, ok := fields["INTERNALDATE"].(string); ok {
+				if d, e := time.Parse("_2-Jan-2006 15:04:05 -0700", date); e == nil {
+					it.date = d
+				}
+			}
+			if size, ok := fields["RFC822.SIZE"].(string); ok {
+				if n, e := strconv.ParseUint(size, 10, 64); e == nil {
+					it.size = &n
+				}
+			}
+			items[u] = it
 		}
 	}
 	return items, nil
@@ -557,10 +642,8 @@ func (b *box) details(it item, format string) model.Row {
 	if e != nil {
 		row = model.Row{"subject": "(unreadable message)", "warning": "Malformed MIME. Use --format eml."}
 	}
-	if m := datePattern.FindStringSubmatch(it.meta); m != nil {
-		if d, e := time.Parse("_2-Jan-2006 15:04:05 -0700", m[1]); e == nil {
-			row["receivedDateTime"] = d.Format("2006-01-02T15:04:05-07:00")
-		}
+	if !it.date.IsZero() {
+		row["receivedDateTime"] = it.date.Format("2006-01-02T15:04:05-07:00")
 	}
 	row["id"] = b.identifier(it.uid)
 	row["parentFolderId"] = b.folder
@@ -571,10 +654,8 @@ func (b *box) details(it item, format string) model.Row {
 		flag = "flagged"
 	}
 	row["flag"] = model.Row{"flagStatus": flag}
-	if m := sizePattern.FindStringSubmatch(it.meta); m != nil {
-		if size, e := strconv.ParseUint(m[1], 10, 64); e == nil {
-			row["size"] = size
-		}
+	if it.size != nil {
+		row["size"] = *it.size
 	}
 	return row
 }

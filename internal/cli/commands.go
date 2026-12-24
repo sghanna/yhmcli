@@ -54,7 +54,7 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 	g.Var(&stickyBool{target: &r.NoSend}, "no-send", "Block sending while allowing drafts")
 	g.Lookup("no-send").NoOptDefVal = "true"
 	g.BoolVar(&r.NoInput, "no-input", false, "Never prompt in the terminal")
-	g.BoolVar(&r.WrapUntrusted, "wrap-untrusted", false, "Mark external text in structured output")
+	g.BoolVar(&r.WrapUntrusted, "wrap-untrusted", false, "Mark external text and stderr warnings as untrusted")
 	g.Var(&policyValue{target: &r.EnableCommandsExact, request: r, name: "enable-commands-exact"}, "enable-commands-exact", "Allow only specific commands, e.g. mail.list,mail.get")
 	g.Var(&policyValue{target: &r.allow, request: r, name: "enable-commands"}, "enable-commands", "Allow command groups or commands, separated with commas")
 	g.Var(&policyValue{target: &r.deny, request: r, name: "disable-commands"}, "disable-commands", "Block command groups or commands, separated with commas")
@@ -119,7 +119,7 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 	drafts := group(mail, "drafts", "Work with messages in Drafts")
 
 	folder := func(c *cobra.Command) {
-		c.Flags().StringVarP(&r.Folder, "folder", "f", envDefault("MAIL_FOLDER", "INBOX"), "Folder name or path")
+		c.Flags().StringVarP(&r.Folder, "folder", "f", "INBOX", "Folder name or path")
 	}
 	top := func(c *cobra.Command, n int) {
 		// Each command owns a distinct default.
@@ -218,7 +218,7 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 		if c.Name() == "forward" {
 			f.StringVarP(&r.Comment, "comment", "c", "", "Note above the forwarded message")
 		} else {
-			f.StringVarP(&r.Body, "body", "b", "", "Message text or - for stdin")
+			f.StringVarP(&r.Body, "body", "b", "", "Message text or - for stdin (up to 25 MiB)")
 		}
 	}
 	return root

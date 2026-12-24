@@ -53,7 +53,7 @@ IDs belong to an account and backend. IMAP IDs begin with `y1.` and include fold
 | `--select FIELDS` | Select comma-separated row fields, such as `id,subject` |
 | `--concise` | Remove `body` and `bodyPreview` from result rows |
 | `--results-only` | Remove the JSON list envelope, including cursors and delta metadata |
-| `--wrap-untrusted` | Mark external text fields with escaped `<untrusted>` wrappers |
+| `--wrap-untrusted` | Escape and wrap external text fields and stderr warnings in `<untrusted>` tags |
 | `--dry-run` | Preview arguments offline without credentials, network calls or writes |
 | `--force` | Explicitly confirm a change or send |
 | `--no-write` | Block mailbox changes, downloads, login, logout and sends |
@@ -65,7 +65,7 @@ IDs belong to an account and backend. IMAP IDs begin with `y1.` and include fold
 
 `--json` and `--plain` are mutually exclusive. `--select` uses top-level field names and removes unselected row fields. JSON list envelopes retain metadata unless `--results-only` removes the envelope. `--wrap-untrusted` marks content for a downstream reader and changes field values. It does not make message content trustworthy.
 
-A dry run previews supplied arguments. It does not validate message IDs against a mailbox, read attachment files, resolve reply recipients or establish that Yahoo will accept an operation. It does not resolve a default account from the local registry. With Apple Mail, an offline preview reports `supported` even for an unavailable command.
+A dry run previews supplied arguments. It does not validate message IDs against a mailbox, read attachment files, resolve reply recipients or establish that Yahoo will accept an operation. It does not resolve a default account from the local registry. A preview for multiple folders reports the full `folders` list and omits the singular `folder` field. With Apple Mail, an offline preview reports `supported` even for an unavailable command.
 
 `--review` is available on send, reply, forward and draft send. It builds or reads the message and shows resolved recipients, subject, text and attachment names without submitting or changing the mailbox. Use it separately from `--dry-run`. Combining them is rejected. A review can read local attachment files and requires an account. Reviewing an existing message or draft uses direct IMAP.
 
@@ -79,10 +79,10 @@ Command-line values override `YHMCLI_BACKEND`, `YHMCLI_ACCOUNT`, `YHMCLI_MAIL_FO
 | --- | --- |
 | `YHMCLI_BACKEND` | `imap` or `apple-mail` |
 | `YHMCLI_ACCOUNT` | Yahoo account address |
-| `YHMCLI_MAIL_FOLDER` | Default folder for commands accepting `--folder`, otherwise `INBOX` |
+| `YHMCLI_MAIL_FOLDER` | Default folder for list, delta, search and positional threads. Unset or empty means `INBOX` |
 | `YHMCLI_ENABLE_COMMANDS_EXACT` | Exact command-path allowlist |
 | `YHMCLI_ENABLE_COMMANDS`, `YHMCLI_DISABLE_COMMANDS` | Command or group allowlist and denylist |
-| `YHMCLI_TIMEOUT` | Timeout in seconds, default 60, range 1–600 |
+| `YHMCLI_TIMEOUT` | Timeout in seconds, range 1–600. Unset or empty means 60 |
 | `YHMCLI_SELECT` | Comma-separated output fields |
 | `YHMCLI_JSON`, `YHMCLI_PLAIN`, `YHMCLI_CONCISE`, `YHMCLI_RESULTS_ONLY` | Output switches |
 | `YHMCLI_WRAP_UNTRUSTED` | External-text wrapping |
@@ -222,9 +222,11 @@ yhmcli mail search --cc team@example.org --has-attachment --scan-limit 50 --json
 | `--scan-limit N` | Inspect up to N candidate headers per folder. Default 250, range 1–10000. |
 | `--scope conversation` | Resolve Inbox, Sent and Archive in this account. Other folders require explicit paths. |
 
-These options, more than one explicit folder, and the new thread mode below use a bounded scan. Choose at most 32 explicit folders. Apple Mail inspects a window in Mail’s own collection order before applying filters. IMAP starts with recent matching UIDs and applies some filters locally. A date range limits matches. It cannot bring an older message into a truncated Apple Mail window. Check the reported scan bounds before interpreting results.
+These options, more than one explicit folder, and the new thread mode below use a bounded scan. Choose at most 32 explicit folders. Apple Mail inspects a window in Mail’s own collection order before applying filters. IMAP search starts with the highest matching UIDs by default. With `--order oldest`, it starts with the lowest. Some filters run after that first selection, so a limited window can miss matches. A date range limits matches. It cannot bring an older message into a truncated Apple Mail window. Check the reported scan bounds before interpreting results.
 
-The client merges matches by received time. Search defaults to newest first, with a global `--top` of 25. A matching Message-ID and identical full headers after line-ending normalization consolidate copies into one result with a `locations` array of folder and message IDs. Each location keeps its own read and flag state. Delivery headers can differ across copies without breaking a thread when the author, recipients, date, subject and reply headers agree. This comparison does not inspect bodies. Bounded scans reject `--cursor`. Existing one-folder searches without these options keep their original paging.
+Apple Mail matches `--to` against recipient names and addresses. A bounded header search uses the decoded To field. Before a body search reads text, it checks any requested recipient against Mail’s recipient list. Empty text may mean a genuinely empty message or one that Mail hasn’t downloaded. If the search needs that text, the client reports incomplete coverage.
+
+The client merges matches by received time. Undated matches sort last and trigger a warning. A missing date on an unrelated message does not affect the order. A date filter can still leave gaps when Mail cannot establish whether a message falls within the window. Search defaults to newest first, with a global `--top` of 25. A matching Message-ID and identical full headers after line-ending normalization consolidate copies into one result with a `locations` array of folder and message IDs. Each location keeps its own read and flag state. Delivery headers can differ across copies without breaking a thread when the author, recipients, date, subject and reply headers agree. This comparison does not inspect bodies. Bounded scans reject `--cursor`. Existing one-folder searches without these options keep their original paging.
 
 Keep the JSON envelope when coverage matters.
 
@@ -248,6 +250,8 @@ yhmcli mail get "$id" --format eml --out ./message.eml --dry-run
 
 `--out FILE` is valid only with `--format eml`. Remove `--dry-run` to save to a new file. Existing paths are refused. Without `--out`, EML goes to binary stdout and requires redirection or a pipe. EML to stdout cannot be combined with `--json`, `--plain`, `--wrap-untrusted` or `--select`. The client refuses raw EML output to a terminal. Direct IMAP also bounds an individual response literal to 100 MiB and a response to 256 MiB, so oversized messages can fail retrieval.
 
+If MIME parsing fails, the message retains its ID and a warning. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary, the reader keeps decodable parts and warns that content may be incomplete.
+
 Direct reads use a read-only folder selection and BODY.PEEK. Apple Mail reads depend on locally available source. Use direct IMAP when original EML bytes matter.
 
 ### `mail batch --id ID`
@@ -269,6 +273,8 @@ yhmcli mail thread --id "$id" --folder INBOX --folder Sent --after 2026-01-01 --
 Use a row’s opaque `id` from the same account and backend. Without a folder choice, `--id` searches the original folder. Explicit folders must include that folder. The starting message takes one scan slot and remains the anchor even outside the date window. A missing, moved or stale starting message requires a new listing.
 
 On both backends, `--id` follows exact Message-ID, In-Reply-To and References links in both directions across the selected headers. A matching subject alone never joins messages. A shared reference can link messages even when the original is missing. Check `inReplyTo` for direct reply evidence. Results are oldest first, with a default `--top 50`. Use `--complete` to lift the result cap. The per-folder scan limit still applies.
+
+The `conversationId` on a parsed message uses the first message ID in References, then In-Reply-To, then the message’s own ID. The client checks repeated header lines in that order.
 
 Apple Mail always uses header scans for threads. A positional conversation ID also uses a header scan in direct mode with multiple folders, `--scope`, `--no-body`, an explicit scan limit or dates. Choose exactly one starting ID form. Bounded threads omit bodies and reject `--body-format`. Use a separate authorized `mail get` for content.
 
@@ -306,6 +312,8 @@ yhmcli mail attachments "$id" --attachment-id 1 --out ./one-attachment --dry-run
 ```
 
 List attachment IDs, sanitized names, content types and sizes. `--save` saves all attachments. `--attachment-id ID` selects and saves one attachment even without `--save`. `--out DIRECTORY` defaults to the current directory.
+
+Embedded emails count as attachments, including inline `message/rfc822` and `message/global` parts in IMAP searches. Saving an attached email keeps the decoded bytes the backend supplied, including any blind-copy headers. Unnamed messages use their attachment ID, for example `message-2.eml`. Sending or forwarding rebuilds embedded messages to remove blind-copy headers.
 
 Remove `--dry-run` only when ready to save. Choose a new download directory. The client strips path components and leading dots from attachment names, refuses existing paths and creates files with private permissions. Duplicate names require saving one attachment at a time into separate directories. `--no-write` blocks downloads. Treat saved content as untrusted.
 
@@ -387,7 +395,7 @@ All commands in this section require direct IMAP mode. A successful submission m
 | `-t`, `--to ADDRESS` | Send, forward, draft create/update | Repeatable recipient or comma-separated address list |
 | `--cc ADDRESS`, `--bcc ADDRESS` | All composition commands | Repeatable recipient or comma-separated address list |
 | `-s`, `--subject TEXT` | Send, draft create/update | Subject text |
-| `-b`, `--body TEXT` | Send, reply, draft create/update | Body text, or `-` to read stdin |
+| `-b`, `--body TEXT` | Send, reply, draft create/update | Body text, or `-` to read up to 25 MiB from stdin. Longer input fails without truncation |
 | `--html` | All composition commands | Treat the supplied body or comment as HTML |
 | `--attach PATH` | All composition commands | Repeatable local attachment path |
 | `--review` | Send, reply, forward, draft send | Show resolved delivery details without sending |

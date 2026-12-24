@@ -26,10 +26,14 @@ import (
 )
 
 type part struct {
-	h        textproto.MIMEHeader
-	data     []byte
-	children []*part
+	h            textproto.MIMEHeader
+	data         []byte
+	children     []*part
+	blindChanged bool
+	incomplete   bool
 }
+
+const incompleteWarning = "A closing MIME boundary was missing. The message or its attachments may be incomplete."
 
 var decoder = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
 var refsRE = regexp.MustCompile(`<[^\x00-\x20\x7f<>]+>`)
@@ -50,8 +54,13 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 	}
 	switch strings.ToLower(p.h.Get("Content-Transfer-Encoding")) {
 	case "base64":
-		p.data, e = io.ReadAll(base64.NewDecoder(base64.StdEncoding, bytes.NewReader(p.data)))
+		p.data, e = decodeBase64(p.data)
 	case "quoted-printable":
+		// The standard decoder silently discards a final bare '='. Without
+		// a line break this is ambiguous truncated content, not a soft break.
+		if bytes.HasSuffix(bytes.TrimRight(p.data, " \t"), []byte("=")) {
+			return nil, errors.New("Invalid MIME encoding")
+		}
 		p.data, e = io.ReadAll(quotedprintable.NewReader(bytes.NewReader(p.data)))
 	}
 	if e != nil {
@@ -69,7 +78,8 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 				return nil, errors.New("Invalid MIME multipart")
 			}
 			b, err := io.ReadAll(q)
-			if err != nil {
+			incomplete := errors.Is(err, io.ErrUnexpectedEOF)
+			if err != nil && !incomplete {
 				return nil, errors.New("Invalid MIME part")
 			}
 			child, err := parseDepth(append(headerBytes(q.Header), b...), depth+1)
@@ -77,6 +87,12 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 				return nil, err
 			}
 			p.children = append(p.children, child)
+			p.incomplete = p.incomplete || child.incomplete || incomplete
+			// Recover an absent closing boundary only after preserving every byte
+			// of the last part and successfully decoding its complete payload.
+			if incomplete {
+				break
+			}
 		}
 	} else if isMessage(kind) {
 		child, err := parseDepth(p.data, depth+1)
@@ -84,9 +100,35 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 			return nil, err
 		}
 		p.children = []*part{child}
+		p.incomplete = child.incomplete
 	}
 	return p, nil
 }
+
+// Accept MIME whitespace and omitted padding, but never return a decoded prefix
+// when the input contains invalid alphabet, padding, or incomplete octets.
+func decodeBase64(data []byte) ([]byte, error) {
+	// parseDepth owns this buffer. Compact it without a second encoded copy.
+	compact := data[:0]
+	for _, c := range data {
+		switch c {
+		case ' ', '\t', '\r', '\n':
+		default:
+			compact = append(compact, c)
+		}
+	}
+	enc := base64.RawStdEncoding.Strict()
+	if bytes.IndexByte(compact, '=') >= 0 {
+		enc = base64.StdEncoding.Strict()
+	}
+	decoded := make([]byte, enc.DecodedLen(len(compact)))
+	n, err := enc.Decode(decoded, compact)
+	if err != nil {
+		return nil, err
+	}
+	return decoded[:n], nil
+}
+
 func (p *part) kind() (string, map[string]string) {
 	k, params, e := mime.ParseMediaType(p.h.Get("Content-Type"))
 	if e != nil || k == "" {
@@ -233,10 +275,12 @@ func (p *part) wireBody() []byte {
 	return body
 }
 func stripBlind(p *part) {
+	p.blindChanged = p.blindChanged || len(p.h.Values("Bcc")) > 0 || len(p.h.Values("Resent-Bcc")) > 0
 	p.h.Del("Bcc")
 	p.h.Del("Resent-Bcc")
 	for _, c := range p.children {
 		stripBlind(c)
+		p.blindChanged = p.blindChanged || c.blindChanged
 	}
 }
 func textContent(p *part) string {
@@ -508,8 +552,14 @@ func Details(raw []byte, format string) (model.Row, error) {
 	}
 	id := p.h.Get("Message-ID")
 	conv := id
-	if refs := refsRE.FindAllString(p.h.Get("References"), -1); len(refs) > 0 {
-		conv = refs[0]
+links:
+	for _, field := range []string{"References", "In-Reply-To"} {
+		for _, value := range p.h.Values(field) {
+			if ref := refsRE.FindString(value); ref != "" {
+				conv = ref
+				break links
+			}
+		}
 	}
 	row := model.Row{"subject": decode(p.h.Get("Subject")), "from": from, "to": addresses(p, "To"), "cc": addresses(p, "Cc"), "sentDateTime": date, "internetMessageId": id, "conversationId": conv}
 	if format == "headers" {
@@ -536,6 +586,9 @@ func Details(raw []byte, format string) (model.Row, error) {
 		row["bodyType"] = fmt
 		row["bodyPreview"] = string(preview)
 		row["hasAttachments"] = len(attachments(p)) > 0
+		if p.incomplete {
+			row["warning"] = incompleteWarning
+		}
 	}
 	return row, nil
 }
@@ -569,10 +622,10 @@ func attachments(p *part) []attachment {
 			id := fmt.Sprint(len(out) + 1)
 			fallback := "attachment-" + id
 			if isMessage(k) {
-				fallback = "message.eml"
+				fallback = "message-" + id + ".eml"
 			}
 			data := p.data
-			if isMessage(k) && len(p.children) > 0 {
+			if isMessage(k) && len(p.children) > 0 && (p.blindChanged || p.children[0].blindChanged || p.data == nil) {
 				data = p.children[0].wire()
 			}
 			out = append(out, attachment{model.Row{"id": id, "name": safeName(p.filename(), fallback), "contentType": k, "size": len(data)}, data, p})
@@ -674,7 +727,11 @@ func Downloads(o *model.Options, raw []byte) (model.Row, error) {
 	for _, a := range files {
 		rows = append(rows, a.meta)
 	}
-	return model.Row{"results": rows}, nil
+	result := model.Row{"results": rows}
+	if p.incomplete {
+		result["warning"] = incompleteWarning
+	}
+	return result, nil
 }
 
 // mailboxAddress keeps RFC quoted local parts intact in SMTP envelopes.

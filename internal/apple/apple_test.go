@@ -247,3 +247,45 @@ func TestInboxCursorCase(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMalformedMIMEGetAndBatch(t *testing.T) {
+	mock(t)
+	invoke = func(req model.Row, n int) (response, error) {
+		d, e := fixture(req, n)
+		second := model.Row{}
+		for k, v := range d.Results[0] {
+			second[k] = v
+		}
+		second["uid"] = float64(13)
+		d.Results[0]["source"] = "malformed header without colon\r\n\r\nbody"
+		d.Results = append(d.Results, second)
+		if ids, ok := req["ids"].([]int64); ok && len(ids) == 1 {
+			d.Results = d.Results[:1]
+		}
+		return d, e
+	}
+	o := options("mail.list")
+	o.Top = 2
+	listing, err := Run(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := listing["results"].([]model.Row)
+	first, second := rows[0]["id"].(string), rows[1]["id"].(string)
+	o = options("mail.get")
+	o.ID = first
+	r, err := Run(o)
+	if err != nil || r["id"] != first || r["warning"] != "Malformed MIME. Use --format eml." || r["subject"] != "(unreadable message)" || r["from"] != "sender@example.org" {
+		t.Fatal(r, err)
+	}
+	o = options("mail.batch")
+	o.IDs = []string{first, second}
+	r, err = Run(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows = r["results"].([]model.Row)
+	if len(rows) != 2 || rows[0]["warning"] == nil || rows[1]["subject"] != "Hello" || rows[1]["warning"] != nil {
+		t.Fatal(r)
+	}
+}

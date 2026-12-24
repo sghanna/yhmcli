@@ -2,7 +2,6 @@ package mailbox
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -22,6 +21,7 @@ func (b *box) discover(o *model.Options) (model.Row, error) {
 		}
 	}
 	var seedSelectionError error
+	seedChecked := false
 	if o.ID != "" {
 		seedFolder, seedValidity, seedUID, err = decodeID(b.account, o.ID)
 		if err != nil {
@@ -45,16 +45,32 @@ func (b *box) discover(o *model.Options) (model.Row, error) {
 			}
 		}()
 		batch := discovery.Batch{Rows: []model.Row{}}
+		// Run has already validated that the seed is in scope. Validate it
+		// before reading any sibling, regardless of the requested folder order.
+		if seedSelectionError != nil {
+			return batch, seedSelectionError
+		}
+		selectedSeed := false
+		if seedFolder != "" && !seedChecked {
+			seedChecked = true
+			selectedSeed = true
+			if err := b.selectFolder(seedFolder, seedValidity, false); err != nil {
+				seedSelectionError = err
+				return batch, err
+			}
+		}
 		same := folder == seedFolder || strings.EqualFold(folder, "INBOX") && strings.EqualFold(seedFolder, "INBOX")
 		validity := uint32(0)
 		if same {
 			validity = seedValidity
 		}
-		if err := b.selectFolder(folder, validity, false); err != nil {
-			if same {
-				seedSelectionError = err
+		if !selectedSeed || !same {
+			if err := b.selectFolder(folder, validity, false); err != nil {
+				if same {
+					seedSelectionError = err
+				}
+				return batch, err
 			}
-			return batch, err
 		}
 		opts := *o
 		// A bounded thread always matches metadata only.
@@ -80,7 +96,7 @@ func (b *box) discover(o *model.Options) (model.Row, error) {
 		if cap < 1 || cap > 10000 {
 			return batch, errors.New("Scan limit must be 1 to 10000.")
 		}
-		ids, err := b.search(terms, cap+1, false, 0)
+		ids, err := b.search(terms, cap+1, o.Path == "mail.search" && o.Order == "oldest", 0)
 		if err != nil {
 			return batch, err
 		}
@@ -172,13 +188,29 @@ type imapValues struct {
 	literals     [][]byte
 }
 
+// The opening brace was already consumed. The wire reader checked the size.
+func (p *imapValues) literalBytes() ([]byte, error) {
+	end := strings.IndexByte(p.text[p.pos:], '}')
+	if end < 0 || p.literal >= len(p.literals) {
+		return nil, errors.New("Invalid IMAP literal.")
+	}
+	p.pos += end + 1
+	v := p.literals[p.literal]
+	p.literal++
+	return v, nil
+}
+
+func (p *imapValues) skipSpaces() {
+	for p.pos < len(p.text) && p.text[p.pos] == ' ' {
+		p.pos++
+	}
+}
+
 func (p *imapValues) value(depth int) (any, error) {
 	if depth > 100 {
 		return nil, errors.New("IMAP structure nesting exceeds limit.")
 	}
-	for p.pos < len(p.text) && p.text[p.pos] == ' ' {
-		p.pos++
-	}
+	p.skipSpaces()
 	if p.pos >= len(p.text) {
 		return nil, errors.New("Missing IMAP value.")
 	}
@@ -188,9 +220,7 @@ func (p *imapValues) value(depth int) (any, error) {
 	case '(':
 		values := []any{}
 		for {
-			for p.pos < len(p.text) && p.text[p.pos] == ' ' {
-				p.pos++
-			}
+			p.skipSpaces()
 			if p.pos >= len(p.text) {
 				return nil, errors.New("Unclosed IMAP list.")
 			}
@@ -218,16 +248,8 @@ func (p *imapValues) value(depth int) (any, error) {
 		}
 		return nil, errors.New("Unclosed IMAP string.")
 	case '{':
-		for p.pos < len(p.text) && p.text[p.pos] != '}' {
-			p.pos++
-		}
-		if p.pos == len(p.text) || p.literal >= len(p.literals) {
-			return nil, errors.New("Invalid IMAP literal.")
-		}
-		p.pos++
-		v := string(p.literals[p.literal])
-		p.literal++
-		return v, nil
+		v, err := p.literalBytes()
+		return string(v), err
 	default:
 		for p.pos < len(p.text) && p.text[p.pos] != ' ' && p.text[p.pos] != ')' {
 			p.pos++
@@ -343,15 +365,15 @@ func attachmentBody(v any) (bool, error) {
 	if strings.EqualFold(kind, "text") {
 		extension = 8
 	}
-	if strings.EqualFold(kind, "message") && strings.EqualFold(sub, "rfc822") {
+	if strings.EqualFold(kind, "message") && (strings.EqualFold(sub, "rfc822") || strings.EqualFold(sub, "global")) {
 		if len(a) < 10 {
 			return false, errors.New("Invalid embedded-message structure.")
 		}
-		yes, e := attachmentBody(a[8])
+		_, e := attachmentBody(a[8])
 		if e != nil {
 			return false, e
 		}
-		found = found || yes
+		found = true
 		extension = 10
 	}
 	if len(a) < extension {
@@ -387,52 +409,16 @@ func (b *box) attachmentMetadata(ids []uint32) (map[uint32]bool, error) {
 			return nil, e
 		}
 		for _, r := range rows {
-			if !fetchRowPattern.MatchString(r.text) {
+			uid, fields, e := parseFetch(r, b.uidOnly)
+			if e != nil || !wanted[uid] {
 				continue
 			}
-			p := imapValues{text: r.text, literals: r.literals}
-			_, e := p.value(0)
-			if e != nil {
-				continue
-			}
-			seq, e := p.value(0)
-			if e != nil {
-				continue
-			}
-			kind, e := p.value(0)
-			if e != nil {
-				continue
-			}
-			value, e := p.value(0)
-			if e != nil {
-				continue
-			}
-			fields, ok := value.([]any)
-			if !ok {
-				continue
-			}
-			uid := uint64(0)
-			if b.uidOnly && kind == "UIDFETCH" {
-				uid, _ = strconv.ParseUint(fmt.Sprint(seq), 10, 32)
-			}
-			var structure any
-			for i := 0; i+1 < len(fields); i += 2 {
-				key, _ := fields[i].(string)
-				switch strings.ToUpper(key) {
-				case "UID":
-					uid, _ = strconv.ParseUint(fmt.Sprint(fields[i+1]), 10, 32)
-				case "BODYSTRUCTURE":
-					structure = fields[i+1]
-				}
-			}
-			if uid == 0 || !wanted[uint32(uid)] {
-				continue
-			}
+			structure := fields["BODYSTRUCTURE"]
 			has, e := attachmentBody(structure)
 			if e != nil {
 				continue
 			}
-			out[uint32(uid)] = has
+			out[uid] = has
 		}
 	}
 	return out, nil

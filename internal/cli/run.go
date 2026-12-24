@@ -16,6 +16,7 @@ import (
 	"github.com/sghanna/yhmcli/internal/mailbox"
 	"github.com/sghanna/yhmcli/internal/message"
 	"github.com/sghanna/yhmcli/internal/model"
+	"github.com/spf13/pflag"
 	"golang.org/x/term"
 )
 
@@ -108,7 +109,7 @@ func preview(o *model.Options, e effects) (model.Row, error) {
 		if o.Scope == "conversation" {
 			row["roles"] = []string{"inbox", "sent", "archive"}
 		}
-		if o.Scope != "" || o.Path == "mail.thread" && o.ID != "" && !o.Set["folder"] {
+		if len(folders) > 1 || o.Scope != "" || o.Path == "mail.thread" && o.ID != "" && !o.Set["folder"] {
 			delete(row, "folder")
 		}
 		if o.ID != "" {
@@ -186,6 +187,18 @@ func (t terminal) login(o *model.Options) (model.Row, error) {
 		return nil, err
 	}
 	return model.Row{"account": o.Account, "registered": true, "imapVerified": true}, nil
+}
+
+func readBody(in io.Reader) (string, error) {
+	const maxBodyBytes = 25 << 20
+	b, err := io.ReadAll(io.LimitReader(in, maxBodyBytes+1))
+	if len(b) > maxBodyBytes {
+		return "", errors.New("stdin body exceeds the 25 MiB local limit")
+	}
+	if err != nil {
+		return "", errors.New("cannot read the body from stdin")
+	}
+	return string(b), nil
 }
 
 func (t terminal) run(o *model.Options) (model.Row, error) {
@@ -278,11 +291,10 @@ func (t terminal) run(o *model.Options) (model.Row, error) {
 		if isTTY(t.in) && e.send && !o.Force {
 			return nil, errors.New("use --review with stdin or supply --body text for interactive sending")
 		}
-		b, err := io.ReadAll(t.input)
+		o.Body, err = readBody(t.input)
 		if err != nil {
-			return nil, errors.New("cannot read the body from stdin")
+			return nil, err
 		}
-		o.Body = string(b)
 	}
 	if o.Token == "-" {
 		const max = 2 << 20
@@ -342,9 +354,7 @@ func Main(argv []string, in io.Reader, out, errOut io.Writer) int {
 		if err != nil {
 			return err
 		}
-		if w, ok := result["warning"]; ok && warningToStderr(&r.Options, result) {
-			fmt.Fprintln(errOut, safe(cell(w), false))
-		}
+		writeWarning(errOut, &r.Options, result)
 		if err := render(out, &r.Options, result); err != nil {
 			if r.Accepted {
 				return errors.New("message accepted. Do not resend. Check Sent and any draft cleanup")
@@ -370,7 +380,10 @@ func Main(argv []string, in io.Reader, out, errOut io.Writer) int {
 		err = fmt.Errorf("check the command and its arguments with %s --help", target)
 	}
 	jsonEnv, _ := envBool(os.Getenv("YHMCLI_JSON"))
-	if r.JSON || jsonArgument(argv) || jsonEnv {
+	if cmd == nil {
+		cmd = root
+	}
+	if r.JSON || jsonEnv || (r.Path == "" && jsonArgument(argv, cmd.Flags())) {
 		_ = json.NewEncoder(out).Encode(model.Row{"error": safe(err.Error(), false)})
 	} else {
 		fmt.Fprintln(errOut, "yhmcli:", safe(err.Error(), false))
@@ -379,9 +392,10 @@ func Main(argv []string, in io.Reader, out, errOut io.Writer) int {
 }
 
 // jsonArgument also handles syntax errors before Cobra reaches the JSON flag.
-func jsonArgument(argv []string) bool {
+func jsonArgument(argv []string, flags *pflag.FlagSet) bool {
 	selected := false
-	for _, arg := range argv {
+	for i := 0; i < len(argv); i++ {
+		arg := argv[i]
 		if arg == "--" {
 			break
 		}
@@ -391,9 +405,35 @@ func jsonArgument(argv []string) bool {
 			if v, err := envBool(value); err == nil {
 				selected = v
 			}
+		} else if name, ok := strings.CutPrefix(arg, "--"); ok {
+			if flag := flags.Lookup(name); flag != nil && flag.NoOptDefVal == "" {
+				i++ // A separate value can itself be "--json" or "--".
+			}
+		} else if group, ok := strings.CutPrefix(arg, "-"); ok {
+			for j := 0; j < len(group); j++ {
+				flag := flags.ShorthandLookup(group[j : j+1])
+				if flag == nil {
+					break
+				}
+				if flag.NoOptDefVal == "" {
+					if j == len(group)-1 {
+						i++
+					}
+					break // Any suffix is the value, including "-s=value".
+				}
+			}
 		}
 	}
 	return selected
+}
+
+func writeWarning(out io.Writer, o *model.Options, result model.Row) {
+	if w, ok := result["warning"]; ok && warningToStderr(o, result) {
+		if o.WrapUntrusted {
+			w = wrap(w)
+		}
+		fmt.Fprintln(out, safe(cell(w), false))
+	}
 }
 
 func warningToStderr(o *model.Options, result model.Row) bool {

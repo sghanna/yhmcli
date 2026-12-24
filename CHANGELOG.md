@@ -6,6 +6,10 @@
 - Filter by Cc, participant and attachment presence. Search headers without reading bodies.
 - Report per-folder coverage, skipped folders and truncated scans. Keep every location when consolidating matching headers.
 - Apply repeated command restrictions together. Preserve dry-run and write protections when switches repeat.
+- Keep IMAP message IDs, dates and sizes separate from flag keywords and body text. Check the starting folder before scanning a thread. Honor oldest-first searches when choosing the IMAP scan window.
+- Find replies that have only In-Reply-To. Match Apple Mail recipients by name or address and report missing data without losing other batch results.
+- Preserve downloaded email attachments byte for byte after transfer decoding. Warn on missing closing boundaries and number unnamed email files.
+- Escape stderr warnings with `--wrap-untrusted`, clarify folder previews and reject stdin bodies over 25 MiB.
 
 ## 1.0.0-beta.1 · December 23, 2026
 

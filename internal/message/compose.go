@@ -29,6 +29,7 @@ func newBody(s string, rich bool) *part {
 	return &part{h: textproto.MIMEHeader{"Content-Type": {k + "; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}}, data: []byte(s)}
 }
 func replaceBody(p *part, b *part) {
+	p.h.Set("MIME-Version", "1.0")
 	for k := range p.h {
 		if strings.HasPrefix(strings.ToLower(k), "content-") {
 			delete(p.h, k)

@@ -217,3 +217,85 @@ func TestCopiesKeepFlagsAndPartialReasons(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestAddressValidityUsesEveryFieldValue(t *testing.T) {
+	for _, field := range []string{"From", "To", "Cc"} {
+		for _, tc := range []struct {
+			value string
+			bad   bool
+		}{
+			{"undisclosed-recipients:;", false},
+			{"Alex <alex@example.org>", false},
+			{"\r\n" + field + ": malformed", true},
+			{"lee@example.org\r\n" + field + ": malformed", true},
+		} {
+			row := Headers([]byte(field + ": " + tc.value + "\r\n\r\n"))
+			if row == nil || (row["_bad"+field] == true) != tc.bad {
+				t.Errorf("field %s %q: %v", field, tc.value, row)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		cc       string
+		complete bool
+	}{
+		{"nobody:;", true}, {"\r\nCc: malformed", false},
+	} {
+		o := &model.Options{Path: "mail.search", CC: []string{"lee"}}
+		r, err := Run(o, "", resolve, func(f string) (Batch, error) {
+			row := Headers([]byte("Cc: " + tc.cc + "\r\n\r\n"))
+			row["id"], row["parentFolderId"], row["receivedDateTime"] = "one", f, "2026-12-23T12:00:00Z"
+			return Batch{Rows: []model.Row{row}}, nil
+		})
+		if err != nil || r["complete"] != tc.complete || ids(r) != "" {
+			t.Errorf("%q: %v %v", tc.cc, r, err)
+		}
+	}
+}
+
+func TestUndatedWarningOnlyForResultCandidates(t *testing.T) {
+	scan := func(f string) (Batch, error) {
+		a, b := letter(f, "a", "root@a", "", 8), letter(f, "b", "unrelated@b", "", 9)
+		delete(b, "receivedDateTime")
+		b["cc"] = []string{"other@example.org"}
+		return Batch{Rows: []model.Row{b, a}}, nil
+	}
+	for _, o := range []*model.Options{
+		{Path: "mail.search", CC: []string{"jo@"}},
+		{Path: "mail.thread", Conversation: "<root@a>"},
+	} {
+		r, err := Run(o, "", resolve, scan)
+		if err != nil || ids(r) != "a" || r["complete"] != true || r["warning"] != nil {
+			t.Errorf("%v: %v %v", o.Path, r, err)
+		}
+	}
+	for _, order := range []string{"oldest", "newest"} {
+		r, err := Run(&model.Options{Path: "mail.search", Order: order}, "", resolve, scan)
+		if err != nil || ids(r) != "ab" || r["complete"] != false || !strings.Contains(text(r, "warning"), "Undated") {
+			t.Error(r, err)
+		}
+	}
+}
+
+func TestAppleBoundedToFilter(t *testing.T) {
+	for _, tc := range []struct {
+		value, term, want string
+		complete          bool
+	}{
+		{"=?UTF-8?Q?Zo=C3=AB?= <recipient@example.org>", "ZOË", "a", true},
+		{"Alex <recipient@example.org>", "recipient@", "a", true},
+		{"Alex <recipient@example.org>", "other", "", true},
+		{"undisclosed-recipients:;", "other", "", true},
+		{"malformed", "other", "", false},
+	} {
+		o := &model.Options{Path: "mail.search", Backend: "apple-mail", To: []string{tc.term}}
+		r, err := Run(o, "", resolve, func(f string) (Batch, error) {
+			row := Headers([]byte("To: " + tc.value + "\r\n\r\n"))
+			row["id"], row["parentFolderId"], row["receivedDateTime"] = "a", f, "2026-12-23T12:00:00Z"
+			return Batch{Rows: []model.Row{row}}, nil
+		})
+		if err != nil || ids(r) != tc.want || r["complete"] != tc.complete {
+			t.Error(tc, r, err)
+		}
+	}
+}

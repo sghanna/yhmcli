@@ -11,7 +11,7 @@ function run() {
     let stage = "account";
     try {
         const matches = mail.accounts().filter(a =>
-            a.emailAddresses().some(e => e.toLowerCase() === request.account));
+            (a.emailAddresses() || []).some(e => e.toLowerCase() === request.account));
         if (matches.length !== 1) return failure("ambiguous");
         const acct = matches[0];
         if (!acct.enabled() || acct.serverName().toLowerCase() !== "imap.mail.yahoo.com" ||
@@ -75,7 +75,7 @@ function run() {
                     (senders && !contains(senders[i], request.sender)) ||
                     (subjects && !contains(subjects[i], request.subject))) continue;
                 const d = received[i];
-                if (!d) { result.missingDates = true; continue; }
+                if (!validDate(d)) { result.missingDates = true; continue; }
                 const local = new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
                 if ((request.after && local < request.after) || (request.before && local >= request.before)) continue;
                 candidates.push({uid:start[i], date:d.getTime()});
@@ -92,7 +92,14 @@ function run() {
                 if (isFull) continue;
                 return failure("changed");
             }
-            if (request.to && !msg.toRecipients.address().some(addr => contains(addr, request.to))) continue;
+            if (request.to) {
+                try { if (!recipientMatches(msg, request.to)) continue; }
+                catch (error) {
+                    if (Number(error.errorNumber) === -1743) throw error;
+                    result.warning = "Some recipient metadata was unavailable.";
+                    continue;
+                }
+            }
             const subject = msg.subject() || "";
             const sender = msg.sender() || "";
             if (request.query && !contains(subject, request.query) && !contains(sender, request.query)) {
@@ -100,9 +107,9 @@ function run() {
                 if (!contains(msg.content(), request.query)) continue;
             }
             const date = msg.dateReceived();
-            if (!date && !isFull) return failure("changed");
+            if (!validDate(date) && !isFull) return failure("changed");
             const row = {uid, subject, from:sender, isRead:msg.readStatus(), flagged:msg.flaggedStatus(),
-                receivedDateTime:date ? date.toISOString() : null, internetMessageId:msg.messageId() || ""};
+                receivedDateTime:validDate(date) ? date.toISOString() : null, internetMessageId:msg.messageId() || ""};
             if (isFull) {
                 stage = "source";
                 row.source = msg.source();
@@ -137,7 +144,7 @@ function boundedScan(messages, request, result) {
         const read = msg.readStatus();
         const flagged = msg.flaggedStatus();
         const date = msg.dateReceived();
-        const stamp = date ? date.toISOString() : null;
+        const stamp = validDate(date) ? date.toISOString() : null;
         const mid = msg.messageId() || "";
         const subject = msg.subject() || "";
         const sender = msg.sender() || "";
@@ -178,24 +185,32 @@ function boundedScan(messages, request, result) {
         if (!anchor) {
             if ((request.unread && before.isRead) || (request.flagged && !before.flagged) ||
                 !contains(before.from,request.sender) || !contains(before.subject,request.subject)) keep = false;
-            if (!before.receivedDateTime) {
+            if (keep && !before.receivedDateTime && (request.after || request.before)) {
                 keep = false; warnings.add("Some messages had no received date.");
-            } else {
+            } else if (keep && before.receivedDateTime) {
                 const d = new Date(before.receivedDateTime);
                 const local = new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
                 if ((request.after && local < request.after) || (request.before && local >= request.before)) keep = false;
             }
-            if (keep && request.to && !msg.toRecipients.address().some(addr => contains(addr,request.to))) keep = false;
             if (keep && request.query && !contains(before.subject,request.query) && !contains(before.from,request.query)) {
                 if (request.noBody) keep = false;
                 else {
+                    // Header-only recipient matching is performed by Go. Before
+                    // accessing content, retain a narrow recipient metadata gate.
+                    if (request.to) {
+                        try { if (!recipientMatches(msg, request.to)) keep = false; }
+                        catch (error) {
+                            if (Number(error.errorNumber) === -1743) throw error;
+                            keep = false; warnings.add("Some recipient metadata was unavailable.");
+                        }
+                    }
                     let text;
-                    try { text = msg.content(); }
+                    try { if (keep) text = msg.content(); }
                     catch (error) { if (Number(error.errorNumber) === -1743) throw error; }
-                    if (typeof text !== "string" || !text.length) {
+                    if (keep && (typeof text !== "string" || !text.length)) {
                         keep = false;
                         warnings.add("Some message text was unavailable.");
-                    } else if (!contains(text, request.query)) keep = false;
+                    } else if (keep && !contains(text, request.query)) keep = false;
                 }
             }
         }
@@ -237,4 +252,13 @@ function boundedScan(messages, request, result) {
     if (result.truncated) warnings.add("Scan limit reached; inspected Mail collection order, not the entire folder.");
     result.warning = Array.from(warnings).join(" ");
     return result;
+}
+
+function validDate(date) {
+    return date && typeof date.getTime === "function" && !isNaN(date.getTime());
+}
+function recipientMatches(msg, query) {
+    const contains = value => String(value || "").toLowerCase().includes(String(query).toLowerCase());
+    const recipients = msg.toRecipients;
+    return (recipients.address() || []).some(contains) || (recipients.name() || []).some(contains);
 }

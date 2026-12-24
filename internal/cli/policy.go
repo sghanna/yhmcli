@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -57,8 +58,11 @@ func (r *request) settings() error {
 	if !r.Set["account"] {
 		r.Account = os.Getenv("YHMCLI_ACCOUNT")
 	}
+	if !r.Set["folder"] {
+		r.Folder = cmp.Or(os.Getenv("YHMCLI_MAIL_FOLDER"), "INBOX")
+	}
 	if !r.Set["timeout"] {
-		n, e := strconv.Atoi(envDefault("TIMEOUT", "60"))
+		n, e := strconv.Atoi(cmp.Or(os.Getenv("YHMCLI_TIMEOUT"), "60"))
 		if e != nil {
 			return errors.New("YHMCLI_TIMEOUT must be a number of seconds")
 		}
@@ -88,6 +92,10 @@ func (r *request) settings() error {
 }
 
 func validate(o *model.Options) error {
+	usesDefaultFolder := (o.Path == "mail.search" || o.Path == "mail.thread" && o.ID == "") && o.Scope == "" && len(o.Folders) == 0
+	if (o.Path == "mail.list" || o.Path == "mail.delta" || usesDefaultFolder) && strings.TrimSpace(o.Folder) == "" {
+		return errors.New("supply a non-empty --folder")
+	}
 	if o.Path == "mail.search" || o.Path == "mail.thread" {
 		if len(o.Folders) > 32 {
 			return errors.New("use at most 32 explicit folders")

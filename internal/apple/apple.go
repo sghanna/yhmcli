@@ -169,7 +169,7 @@ func convert(req model.Row, data response, item model.Row, format string) (model
 		}
 		details, e := message.Details([]byte(str(item, "source")), format)
 		if e != nil {
-			return nil, e
+			details = model.Row{"subject": "(unreadable message)", "warning": "Malformed MIME. Use --format eml."}
 		}
 		for k, v := range details {
 			row[k] = v
@@ -246,8 +246,11 @@ func Run(o *model.Options) (model.Row, error) {
 		rows = append(rows, row)
 	}
 	result := model.Row{"results": rows}
+	if d.Warning != "" {
+		result["warning"] = d.Warning
+	}
 	if d.MissingDates {
-		result["warning"] = "Some messages were skipped because no received date was available."
+		result["warning"] = strings.TrimSpace(d.Warning + " Some messages were skipped because no received date was available.")
 	}
 	if len(rows) > 0 && len(rows) == o.Top {
 		result["nextCursor"] = rows[len(rows)-1]["id"]
