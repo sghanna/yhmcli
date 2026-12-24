@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- Support Apple silicon Macs only. Version 1.0.0-beta.2 is the last release with an Intel download. Its existing downloads remain available.
+
 ## 1.0.0-beta.2 · December 24, 2026
 
 ### New in this beta

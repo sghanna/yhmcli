@@ -4,6 +4,8 @@
 
 ## Download a release
 
+**Intel Mac users** can still download beta.2 below. Starting with the next release, yhmcli will support Apple silicon only.
+
 The downloads require **macOS 15 or later**. We tested the Apple silicon build on macOS 15.7.4. We cross-compiled the Intel build and haven’t run it on Intel hardware.
 
 Open the [beta.2 release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.2). Download `SHA256SUMS` and the archive matching your Mac into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.

@@ -23,6 +23,8 @@ The preview leaves your account untouched. With a selected account, use the [sea
 
 ## Install
 
+**Intel Mac users** can still download beta.2 below. Starting with the next release, yhmcli will support Apple silicon only.
+
 The downloads require **macOS 15 or later**. To find the right archive, open **Apple menu → About This Mac** and look for Chip or Processor.
 
 | Your Mac | Download |
