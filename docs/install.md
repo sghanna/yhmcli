@@ -6,7 +6,7 @@
 
 The downloads require **macOS 15 or later**. We tested the Apple silicon build on macOS 15.7.4. We cross-compiled the Intel build and haven’t run it on Intel hardware.
 
-Open the [first beta release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.1). Download `SHA256SUMS` and the archive matching your Mac into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.
+Open the [beta.2 release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.2). Download `SHA256SUMS` and the archive matching your Mac into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.
 
 A Mac with an M-series chip uses `arm64`. An Intel Mac uses `amd64`. Run `uname -m` to check the architecture of this shell. Under Rosetta the shell may report `x86_64` on Apple silicon, so use About This Mac if in doubt.
 
@@ -14,7 +14,7 @@ Use the following commands for Apple silicon. For Intel, change the first line t
 
 ```sh
 arch=arm64
-name="yhmcli_1.0.0-beta.1_darwin_$arch"
+name="yhmcli_1.0.0-beta.2_darwin_$arch"
 grep -F "  $name.tar.gz" SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -26,7 +26,7 @@ cd "$name"
 ./yhmcli --version
 ```
 
-Expect `yhmcli 1.0.0-beta.1`. This beta uses an ad hoc signature, without an Apple Developer ID or notarization. If macOS declines to run the download, leave the protection in place and use the source option below.
+Expect `yhmcli 1.0.0-beta.2`. This beta uses an ad hoc signature, without an Apple Developer ID or notarization. If macOS declines to run the download, leave the protection in place and use the source option below.
 
 To make the command available outside that folder, first check whether `command -v yhmcli` already finds a copy. If it does, identify it before installing a second one. For a new install, run
 
@@ -44,7 +44,7 @@ The export lasts for this shell. Add the export line to `~/.zshrc` if you want t
 Use Go 1.26 or newer and Apple's Command Line Tools for the native Keychain bridge. Check them with `go version` and `xcode-select -p`. Use a normal macOS build with cgo enabled.
 
 ```sh
-go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.1
+go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.2
 bin="$(go env GOBIN)"
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 yhmcli --version

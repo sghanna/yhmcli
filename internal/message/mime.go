@@ -33,7 +33,7 @@ type part struct {
 	incomplete   bool
 }
 
-const incompleteWarning = "A closing MIME boundary was missing. The message or its attachments may be incomplete."
+const incompleteWarning = "A MIME part may be incomplete. Check the original message before relying on its contents."
 
 var decoder = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
 var refsRE = regexp.MustCompile(`<[^\x00-\x20\x7f<>]+>`)
@@ -56,11 +56,10 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 	case "base64":
 		p.data, e = decodeBase64(p.data)
 	case "quoted-printable":
-		// The standard decoder silently discards a final bare '='. Without
-		// a line break this is ambiguous truncated content, not a soft break.
-		if bytes.HasSuffix(bytes.TrimRight(p.data, " \t"), []byte("=")) {
-			return nil, errors.New("Invalid MIME encoding")
-		}
+		// The multipart reader consumes the newline before a boundary.
+		// A final soft break can therefore look like a truncated escape.
+		// Keep the readable content and warn about the ambiguity.
+		p.incomplete = bytes.HasSuffix(bytes.TrimRight(p.data, " \t"), []byte("="))
 		p.data, e = io.ReadAll(quotedprintable.NewReader(bytes.NewReader(p.data)))
 	}
 	if e != nil {
@@ -100,7 +99,7 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 			return nil, err
 		}
 		p.children = []*part{child}
-		p.incomplete = child.incomplete
+		p.incomplete = p.incomplete || child.incomplete
 	}
 	return p, nil
 }
@@ -117,9 +116,9 @@ func decodeBase64(data []byte) ([]byte, error) {
 			compact = append(compact, c)
 		}
 	}
-	enc := base64.RawStdEncoding.Strict()
+	enc := base64.RawStdEncoding
 	if bytes.IndexByte(compact, '=') >= 0 {
-		enc = base64.StdEncoding.Strict()
+		enc = base64.StdEncoding
 	}
 	decoded := make([]byte, enc.DecodedLen(len(compact)))
 	n, err := enc.Decode(decoded, compact)

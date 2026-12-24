@@ -1,13 +1,20 @@
 # Release notes
 
-## 1.0.0-beta.2 · Local build
+## 1.0.0-beta.2 · December 24, 2026
+
+### New in this beta
 
 - Search selected folders together and follow a conversation from a message ID on either backend.
 - Filter by Cc, participant and attachment presence. Search headers without reading bodies.
 - Report per-folder coverage, skipped folders and truncated scans. Keep every location when consolidating matching headers.
 - Apply repeated command restrictions together. Preserve dry-run and write protections when switches repeat.
+
+### Fixes recommended by AGY
+
+AGY (Antigravity) reviewed the Go client. We checked all 13 groups of findings and used offline tests to verify the fixes. For example, custom flags containing `UID 101` could make the client assign message 102 to the wrong ID.
+
 - Keep IMAP message IDs, dates and sizes separate from flag keywords and body text. Check the starting folder before scanning a thread. Honor oldest-first searches when choosing the IMAP scan window.
-- Find replies that have only In-Reply-To. Match Apple Mail recipients by name or address and report missing data without losing other batch results.
+- Use In-Reply-To for conversation IDs when References is missing. Match Apple Mail recipients by name or address and report missing data without losing other batch results.
 - Preserve downloaded email attachments byte for byte after transfer decoding. Warn on missing closing boundaries and number unnamed email files.
 - Escape stderr warnings with `--wrap-untrusted`, clarify folder previews and reject stdin bodies over 25 MiB.
 

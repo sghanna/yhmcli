@@ -15,7 +15,7 @@ yhmcli mail folders list
 yhmcli mail search invoice --folder Archive --top 5
 ```
 
-Check the folder name in your own account. A search covers one folder. Use `--before` for an exclusive ending date. To include all of January, choose February 1 as the end.
+Check the folder name in your own account. A search covers one folder by default. Repeat `--folder` to search more than one. Use `--before` for an exclusive ending date. To include all of January, choose February 1 as the end.
 
 ## Open a message and inspect its files
 

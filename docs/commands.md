@@ -1,6 +1,6 @@
 # Command reference
 
-`yhmcli` v1.0.0-beta.2 is a local development build. The published beta.1 downloads predate multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
+`yhmcli` v1.0.0-beta.2 is a public prerelease with multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
 
 ## Find a command
 
@@ -250,7 +250,7 @@ yhmcli mail get "$id" --format eml --out ./message.eml --dry-run
 
 `--out FILE` is valid only with `--format eml`. Remove `--dry-run` to save to a new file. Existing paths are refused. Without `--out`, EML goes to binary stdout and requires redirection or a pipe. EML to stdout cannot be combined with `--json`, `--plain`, `--wrap-untrusted` or `--select`. The client refuses raw EML output to a terminal. Direct IMAP also bounds an individual response literal to 100 MiB and a response to 256 MiB, so oversized messages can fail retrieval.
 
-If MIME parsing fails, the message retains its ID and a warning. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary, the reader keeps decodable parts and warns that content may be incomplete.
+If MIME parsing fails, the message retains its ID and a warning. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary or a quoted-printable part ends in an ambiguous soft line break, the reader keeps decodable parts and warns that content may be incomplete.
 
 Direct reads use a read-only folder selection and BODY.PEEK. Apple Mail reads depend on locally available source. Use direct IMAP when original EML bytes matter.
 

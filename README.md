@@ -3,15 +3,15 @@
 Find a receipt, catch up on unread mail or prepare a reply without leaving your terminal. If Yahoo already works in Apple Mail, you can start reading without creating another password.
 
 > [!IMPORTANT]
-> **First public beta · 1.0.0-beta.1 · currently undergoing testing**
+> **Public beta · 1.0.0-beta.2 · currently undergoing testing**
 >
-> Thanks for trying it early. Start with the offline example below. We tested the Go client with simulated mail servers and read a synced Yahoo inbox through Apple Mail. Direct Yahoo sign-in, mailbox changes and delivery still need end-to-end testing. Use a test account for changes and your usual mail app for anything important.
+> Thanks for trying it early. Start with the offline example below. We tested this release with simulated mail servers and Apple Mail fixtures. An earlier build also read a synced Yahoo inbox through Apple Mail. Direct Yahoo sign-in, mailbox changes and delivery still need end-to-end testing. Use a test account for changes and your usual mail app for anything important.
 
 [Install](#install) · [First five messages](#read-your-first-five-messages) · [All 30 commands](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) · [Give feedback](#help-test-the-beta)
 
 ## Follow a conversation across folders
 
-The local **1.0.0-beta.2** build can search Inbox, Sent and Archive together. The downloads below still provide beta.1. Run `yhmcli version` to check your build.
+With **1.0.0-beta.2**, you can search Inbox, Sent and Archive together. Try the command below to preview a header-only search without signing in.
 
 ```sh
 yhmcli mail search receipt --scope conversation --no-body --dry-run --json
@@ -19,21 +19,23 @@ yhmcli mail search receipt --scope conversation --no-body --dry-run --json
 
 The preview leaves your account untouched. With a selected account, use the [search and conversation guide](docs/commands.md#search-across-folders) to find a message, trace replies and check which folders the search covered. Apple Mail remains read-only.
 
+**AGY (Antigravity) recommended fixes during its code review.** We checked all 13 groups of findings and fixed the confirmed issues. The [release notes](CHANGELOG.md) explain how the fixes improve message identification, reply tracking, attachment downloads and warnings.
+
 ## Install
 
 The downloads require **macOS 15 or later**. To find the right archive, open **Apple menu → About This Mac** and look for Chip or Processor.
 
 | Your Mac | Download |
 | --- | --- |
-| Apple M-series chip | [Apple silicon, arm64](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.1/yhmcli_1.0.0-beta.1_darwin_arm64.tar.gz) |
-| Intel processor | [Intel, amd64](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.1/yhmcli_1.0.0-beta.1_darwin_amd64.tar.gz) |
+| Apple M-series chip | [Apple silicon, arm64](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.2/yhmcli_1.0.0-beta.2_darwin_arm64.tar.gz) |
+| Intel processor | [Intel, amd64](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.2/yhmcli_1.0.0-beta.2_darwin_amd64.tar.gz) |
 
 The archives include the Go executable and guides. No Go installation is needed. The beta binaries are ad hoc signed and **not notarized by Apple**. See [verification, build and removal instructions](docs/install.md) before running a download. If macOS blocks it, you can build from source.
 
 Already have Go 1.26 or newer and the Xcode Command Line Tools? Install the same release from source on macOS.
 
 ```sh
-go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.1
+go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.2
 yhmcli --version
 ```
 
@@ -99,7 +101,7 @@ Close this terminal window when you finish. Its settings won't follow you into a
 | Get a compact list for a script | `yhmcli mail list --json --select id,subject,from` |
 | Discover the next step | `yhmcli mail --help` |
 
-Use a fresh ID from the same account and connection. Searches cover the selected folder. An empty result doesn't establish that a message is missing from every folder. [Search tips and examples](docs/recipes.md)
+Use a fresh ID from the same account and connection. Searches cover one folder by default. Repeat `--folder` to include other folders and check the coverage warnings before ruling out a match. [Search tips and examples](docs/recipes.md)
 
 ## Why Go?
 

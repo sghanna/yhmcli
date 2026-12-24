@@ -80,14 +80,19 @@ func TestMIMERegressionDraftBodyAddsMIMEVersion(t *testing.T) {
 	}
 }
 
-func TestMIMERegressionTruncatedEncodedAttachmentsRejected(t *testing.T) {
+func TestMIMERegressionTruncatedEncodedAttachments(t *testing.T) {
 	for _, tc := range []struct{ encoding, data string }{
 		{"base64", "YWJjZA!"}, {"base64", "YWJjZ"},
 		{"quoted-printable", "meaningful="}, {"quoted-printable", "meaningful= \t"},
 	} {
 		raw := []byte("Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=a.bin\r\nContent-Transfer-Encoding: " + tc.encoding + "\r\n\r\n" + tc.data)
-		if _, err := Downloads(&model.Options{}, raw); err == nil {
-			t.Errorf("accepted malformed %s attachment %q", tc.encoding, tc.data)
+		listing, err := Downloads(&model.Options{}, raw)
+		if tc.encoding == "base64" {
+			if err == nil {
+				t.Errorf("accepted malformed base64 attachment %q", tc.data)
+			}
+		} else if err != nil || listing["warning"] == nil {
+			t.Errorf("expected a warning for an ambiguous soft break: %v, %v", listing, err)
 		}
 	}
 }
@@ -183,5 +188,32 @@ func TestNamedEmbeddedDownloadPreservesDecodedSource(t *testing.T) {
 	got, err := os.ReadFile(filepath.Join(dir, "original.eml"))
 	if err != nil || !bytes.Equal(got, inner) {
 		t.Fatalf("download changed: %q, %v", got, err)
+	}
+}
+
+func TestTransferEncodingCompatibility(t *testing.T) {
+	const qp = "Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nhello="
+	const mixed = "Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n" + qp + "\r\n--x\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=r.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERg==\r\n--x--\r\n"
+	for _, tc := range []struct {
+		source string
+		warn   bool
+	}{
+		{qp, true}, {qp + " \t", true}, {mixed, true},
+		{"Content-Transfer-Encoding: base64\r\n\r\naGVsbG9=", false},
+		{"Content-Transfer-Encoding: base64\r\n\r\naGVsbG9", false},
+	} {
+		row, err := Details([]byte(tc.source), "text")
+		if err != nil || row["body"] != "hello" || (row["warning"] != nil) != tc.warn {
+			t.Errorf("body %v, warning %v, err %v", row["body"], row["warning"], err)
+		}
+	}
+	dir := t.TempDir()
+	files, err := Downloads(&model.Options{Save: true, Out: dir}, []byte(mixed))
+	if err != nil || files["warning"] == nil {
+		t.Fatalf("PDF retrieval: %v %v", files, err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "r.pdf"))
+	if err != nil || string(got) != "%PDF" {
+		t.Fatal(got, err)
 	}
 }
