@@ -201,7 +201,8 @@ func (b *box) folders() ([]model.Row, error) {
 		}
 		name, e = mailboxName(name)
 		if e != nil {
-			return nil, e
+			// Do not guess a server folder name or expose an unusable action target.
+			continue
 		}
 		var delimiter any
 		if !strings.EqualFold(m[2], "NIL") {
@@ -692,6 +693,10 @@ func (b *box) move(uid uint32, target string) (model.Row, error) {
 	}
 	rows, e := b.c.command("move", fmt.Sprintf("UID MOVE %d %s", uid, arg), nil)
 	if e != nil {
+		var refusal *refusalError
+		if errors.As(e, &refusal) {
+			return nil, e
+		}
 		return nil, errors.New("Move outcome uncertain. Check both folders before retrying.")
 	}
 	for _, r := range rows {
@@ -718,6 +723,10 @@ func (b *box) appendDraft(target string, raw []byte) (model.Row, error) {
 	}
 	rows, e := b.c.command("draft creation", "APPEND "+arg+` (\Draft \Seen)`, raw)
 	if e != nil {
+		var refusal *refusalError
+		if errors.As(e, &refusal) {
+			return nil, e
+		}
 		return nil, errors.New("Draft creation outcome uncertain. Check Drafts before retrying.")
 	}
 	for _, r := range rows {

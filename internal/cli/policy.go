@@ -44,6 +44,26 @@ func envBool(value string) (bool, error) {
 }
 
 func (r *request) settings() error {
+	// Validate every deny input, including earlier repeated flags and the
+	// environment, against the command tree before applying any restrictions.
+	denies := append([]string{}, r.policyValues["disable-commands"]...)
+	if r.Set["disable-commands"] {
+		denies = append(denies, r.deny)
+	}
+	if value, ok := os.LookupEnv("YHMCLI_DISABLE_COMMANDS"); ok {
+		denies = append(denies, value)
+	}
+	for _, value := range denies {
+		if strings.TrimSpace(value) == "" {
+			continue
+		}
+		for _, entry := range strings.Split(value, ",") {
+			if !r.commandNames[strings.TrimSpace(entry)] {
+				return errors.New("unknown command or group in disable-commands; use exact dotted command names from --help")
+			}
+		}
+	}
+
 	for key, flag := range map[string]*bool{
 		"JSON": &r.JSON, "PLAIN": &r.Plain, "CONCISE": &r.Concise, "RESULTS_ONLY": &r.ResultsOnly,
 		"DRY_RUN": &r.DryRun, "NO_INPUT": &r.NoInput, "NO_WRITE": &r.NoWrite, "NO_SEND": &r.NoSend,

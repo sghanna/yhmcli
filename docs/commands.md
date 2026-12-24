@@ -47,7 +47,7 @@ IDs belong to an account and backend. IMAP IDs begin with `y1.` and include fold
 | --- | --- |
 | `--backend imap\|apple-mail` | Choose the connection, default `imap` |
 | `--account ADDRESS` | Select the Yahoo account |
-| `--timeout SEC` | Socket or Apple Mail bridge timeout, default 60, range 1–600 seconds |
+| `--timeout SEC` | IMAP and SMTP inactivity timeout or total Apple Mail bridge timeout. Default 60 seconds, range 1–600 |
 | `--json` | Emit JSON |
 | `--plain` | Emit tab-separated rows without column headings |
 | `--select FIELDS` | Select comma-separated row fields, such as `id,subject` |
@@ -88,7 +88,7 @@ Command-line values override `YHMCLI_BACKEND`, `YHMCLI_ACCOUNT`, `YHMCLI_MAIL_FO
 | `YHMCLI_WRAP_UNTRUSTED` | External-text wrapping |
 | `YHMCLI_DRY_RUN`, `YHMCLI_NO_WRITE`, `YHMCLI_NO_SEND`, `YHMCLI_NO_INPUT` | Safety switches |
 
-Boolean values accept `1`, `true`, `yes`, `on`, `0`, `false`, `no`, `off` or an empty value, without case sensitivity. There is no environment equivalent for `--force`. Neither noninteractive input nor an environment setting automatically confirms an operation. If both an environment allowlist and a command-line allowlist are present, the command must pass both. Paths use dots, such as `mail.folders.list`. Group rules also match descendants. For example, `mail.drafts` matches every draft command. Any matching deny rule blocks execution, even when an allow rule matches. An explicitly empty allowlist permits no commands.
+Boolean values accept `1`, `true`, `yes`, `on`, `0`, `false`, `no`, `off` or an empty value, without case sensitivity. There is no environment equivalent for `--force`. Neither noninteractive input nor an environment setting automatically confirms an operation. If both an environment allowlist and a command-line allowlist are present, the command must pass both. Paths use dots, such as `mail.folders.list`. Group rules also match descendants. For example, `mail.drafts` matches every draft command. Any matching deny rule blocks execution, even when an allow rule matches. Each name in a deny list must be an exact, case-sensitive command or group such as `mail.send` or `mail.drafts`. An unknown name stops the command before account access. An explicitly empty allowlist permits no commands.
 
 ```sh
 yhmcli --enable-commands mail --disable-commands mail.drafts mail list --dry-run
@@ -250,7 +250,7 @@ yhmcli mail get "$id" --format eml --out ./message.eml --dry-run
 
 `--out FILE` is valid only with `--format eml`. Remove `--dry-run` to save to a new file. Existing paths are refused. Without `--out`, EML goes to binary stdout and requires redirection or a pipe. EML to stdout cannot be combined with `--json`, `--plain`, `--wrap-untrusted` or `--select`. The client refuses raw EML output to a terminal. Direct IMAP also bounds an individual response literal to 100 MiB and a response to 256 MiB, so oversized messages can fail retrieval.
 
-If MIME parsing fails, the message retains its ID and a warning. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary or a quoted-printable part ends in an ambiguous soft line break, the reader keeps decodable parts and warns that content may be incomplete.
+Mixed messages show readable text in order, including text after an attachment. The reader chooses one version of alternative text and HTML. A damaged part triggers a warning. You can still read usable parts and save intact attachments by ID. A damaged attachment cannot be saved, and the client can refuse to forward a damaged message. An unparseable sender appears with a warning and must be verified before replying. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary or a quoted-printable part ends in an ambiguous soft line break, the reader keeps decodable parts and warns that content may be incomplete.
 
 Direct reads use a read-only folder selection and BODY.PEEK. Apple Mail reads depend on locally available source. Use direct IMAP when original EML bytes matter.
 
@@ -261,7 +261,7 @@ yhmcli mail batch --id "$first" --id "$second" --body-format text --json
 yhmcli mail batch --id "$first,$second" --body-format html --json
 ```
 
-Read 1–20 IDs, including IDs from different folders in the same account and backend. Repeat `--id` or separate IDs with commas. Optional `--body-format text|html` selects the body representation. Results follow input order. Missing messages return an `unavailable` row.
+Read 1–20 IDs, including IDs from different folders in the same account and backend. Repeat `--id` or separate IDs with commas. Optional `--body-format text|html` selects the body representation. Results follow input order. Missing messages return an `unavailable` row. Apple Mail also marks a changed message unavailable in a batch. Refresh the listing before requesting that message again.
 
 ### Follow a conversation from a message
 
@@ -419,7 +419,7 @@ yhmcli mail reply "$id" --body 'Thanks for the update.' --review --no-write
 yhmcli mail reply "$id" --reply-all --body 'Draft reply' --draft --dry-run
 ```
 
-`--body` is required. `-a` or `--reply-all` includes original To and Cc recipients, removing the selected sender account even when its capitalization differs. Other addresses are deduplicated by comparing domains without regard to case and preserving case before the @ sign. The reply honors Reply-To, includes a quotation and preserves available threading headers. Add `--cc`, `--bcc`, `--html` or repeated `--attach` as needed.
+`--body` is required. `-a` or `--reply-all` includes original To and Cc recipients, removing the selected sender account even when its capitalization differs. Other addresses are deduplicated by comparing domains without regard to case and preserving case before the @ sign. The reply honors Reply-To, includes a quotation and preserves available threading headers. When you reply to your own sent message, the original To recipients receive your follow-up unless Reply-To directs it elsewhere. Use `--reply-all` to include Cc. Neither option copies the original Bcc recipients. Add `--cc`, `--bcc`, `--html` or repeated `--attach` as needed.
 
 The subject derives from the original and receives `Re: ` when needed. Reply has no `--to` or `--subject` override. Choose either `--draft` or `--review`. Without either, the command sends after confirmation.
 

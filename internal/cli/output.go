@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -64,6 +65,7 @@ func wrap(v any) any {
 }
 
 func render(out io.Writer, o *model.Options, result model.Row) error {
+	result = maps.Clone(result)
 	if raw, ok := result["_raw"].([]byte); ok {
 		if isTTY(out) {
 			return errors.New("redirect EML to a file or use --out")
@@ -77,6 +79,18 @@ func render(out io.Writer, o *model.Options, result model.Row) error {
 	} else if rows == nil {
 		rows = []model.Row{}
 		result["results"] = rows
+	}
+	// Batch rows can alias the same map for repeated IDs. Transform independent
+	// copies so output formatting never changes source rows or wraps them twice.
+	copies := make([]model.Row, len(rows))
+	for i, row := range rows {
+		copies[i] = maps.Clone(row)
+	}
+	rows = copies
+	if listing {
+		result["results"] = rows
+	} else {
+		result = rows[0]
 	}
 	var selected []string
 	for _, f := range strings.Split(o.Select, ",") {

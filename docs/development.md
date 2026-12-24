@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Contributing](../CONTRIBUTING.md)
 
-Use macOS with Go 1.26 or newer, cgo enabled and the Xcode Command Line Tools. The executable uses Security.framework through a small native bridge. An embedded JavaScript for Automation file talks to Apple Mail. No JavaScript package manager is required.
+Use macOS with Go 1.27.5 or newer, cgo enabled and the Xcode Command Line Tools. The executable uses Security.framework through a small native bridge. An embedded JavaScript for Automation file talks to Apple Mail. No JavaScript package manager is required.
 
 ```sh
 git clone --branch v1.0.0-beta.2 https://github.com/sghanna/yhmcli.git

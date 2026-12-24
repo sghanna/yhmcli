@@ -43,7 +43,7 @@ The export lasts for this shell. Add the export line to `~/.zshrc` if you want t
 
 ## Build from source
 
-Use Go 1.26 or newer and Apple's Command Line Tools for the native Keychain bridge. Check them with `go version` and `xcode-select -p`. Use a normal macOS build with cgo enabled.
+Use Go 1.27.5 or newer and Apple's Command Line Tools for the native Keychain bridge. Check them with `go version` and `xcode-select -p`. Use a normal macOS build with cgo enabled.
 
 ```sh
 go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.2

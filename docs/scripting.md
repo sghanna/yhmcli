@@ -12,6 +12,8 @@ yhmcli mail list --json --results-only --select id
 
 `--json` returns an object. Lists use a `results` array with optional metadata such as `warning` and `nextCursor`. `--select` filters individual rows while preserving the envelope. `--results-only` drops the envelope and paging metadata. Check stderr for warnings, including on single objects when `--select` omits the warning. With `--wrap-untrusted`, warnings on stderr carry the same escaped tags as warnings in JSON. Keep the envelope for synchronization. If you need the actual saved file path, omit `--wrap-untrusted`, which adds tags around that field. `--plain` emits tab-separated rows without a header. Explicitly choose fields for stable column order.
 
+For nonempty results, a `--select` field missing from every row produces a warning on stderr. The command keeps its success status. Dry runs skip this check.
+
 Check the exit code before reading output. Success is 0, operation or policy failure is 1 and invalid syntax is 2. In JSON mode errors normally appear in an `error` field. A failure can still follow a successful change, particularly when the last response is lost. Never automatically retry delivery.
 
 ## Continue a listing

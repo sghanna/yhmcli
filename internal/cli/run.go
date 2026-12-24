@@ -428,6 +428,27 @@ func jsonArgument(argv []string, flags *pflag.FlagSet) bool {
 }
 
 func writeWarning(out io.Writer, o *model.Options, result model.Row) {
+	rows, listing := result["results"].([]model.Row)
+	if !listing {
+		rows = []model.Row{result}
+	}
+	if len(rows) > 0 && !o.DryRun {
+		for _, field := range strings.Split(o.Select, ",") {
+			field = strings.TrimSpace(field)
+			if field == "" {
+				continue
+			}
+			found := slices.ContainsFunc(rows, func(row model.Row) bool { _, ok := row[field]; return ok })
+			if !found {
+				label := any(field)
+				if o.WrapUntrusted {
+					label = wrap(field)
+				}
+				fmt.Fprintf(out, "warning: --select field %s is absent from every result row\n", safe(cell(label), false))
+			}
+		}
+	}
+
 	if w, ok := result["warning"]; ok && warningToStderr(o, result) {
 		if o.WrapUntrusted {
 			w = wrap(w)

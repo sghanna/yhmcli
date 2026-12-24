@@ -19,6 +19,7 @@ type request struct {
 	model.Options
 	allow, deny  string
 	policyValues map[string][]string
+	commandNames map[string]bool
 }
 
 func commandTree(r *request, invoke func() error) *cobra.Command {
@@ -221,6 +222,16 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 			f.StringVarP(&r.Body, "body", "b", "", "Message text or - for stdin (up to 25 MiB)")
 		}
 	}
+	r.commandNames = map[string]bool{}
+	var collect func(*cobra.Command)
+	collect = func(parent *cobra.Command) {
+		for _, child := range parent.Commands() {
+			path := strings.ReplaceAll(strings.TrimPrefix(child.CommandPath(), "yhmcli "), " ", ".")
+			r.commandNames[path] = true
+			collect(child)
+		}
+	}
+	collect(root)
 	return root
 }
 

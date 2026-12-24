@@ -475,8 +475,12 @@ func TestWrapDiscoveryMetadata(t *testing.T) {
 	if row["results"].([]model.Row)[0]["locations"].([]model.Row)[0]["id"] != "other" {
 		t.Fatal(row)
 	}
+	var rendered model.Row
+	if err := json.Unmarshal(out.Bytes(), &rendered); err != nil {
+		t.Fatal(err)
+	}
 	for _, key := range []string{"searchedFolders", "failedFolders", "warning"} {
-		if !strings.Contains(cell(row[key]), "untrusted") {
+		if !strings.Contains(cell(rendered[key]), "untrusted") {
 			t.Fatal(row)
 		}
 	}

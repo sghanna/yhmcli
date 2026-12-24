@@ -23,6 +23,40 @@ const maxResponse = 256 << 20
 // No server response or credentials are included in errors.
 var errTransport = errors.New("Yahoo IMAP connection failed or timed out.")
 
+type refusalError struct{ operation string }
+
+func (e *refusalError) Error() string {
+	return fmt.Sprintf("Yahoo rejected %s. Check the folder and server limits.", e.operation)
+}
+
+// idleConn refreshes the inactivity deadline on each underlying I/O operation.
+// Bounded writes let large uploads refresh the deadline as progress is made.
+type idleConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c *idleConn) Read(p []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Read(p)
+}
+func (c *idleConn) Write(p []byte) (int, error) {
+	total := 0
+	for len(p) > 0 {
+		_ = c.Conn.SetWriteDeadline(time.Now().Add(c.timeout))
+		n, err := c.Conn.Write(p[:min(len(p), 4096)])
+		total += n
+		p = p[n:]
+		if err != nil {
+			return total, err
+		}
+		if n == 0 {
+			return total, io.ErrShortWrite
+		}
+	}
+	return total, nil
+}
+
 type response struct {
 	text     string
 	literals [][]byte
@@ -40,8 +74,14 @@ func tlsDial(host string, port int, timeout int) (*tls.Conn, error) {
 		timeout = 30
 	}
 	d := &net.Dialer{Timeout: time.Duration(timeout) * time.Second}
-	c, err := tls.DialWithDialer(d, "tcp", net.JoinHostPort(host, strconv.Itoa(port)), &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	raw, err := d.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
+		return nil, errors.New("Yahoo TLS connection failed. Check connectivity and system certificates.")
+	}
+	c := tls.Client(&idleConn{Conn: raw, timeout: time.Duration(timeout) * time.Second}, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	err = c.Handshake()
+	if err != nil {
+		raw.Close()
 		return nil, errors.New("Yahoo TLS connection failed. Check connectivity and system certificates.")
 	}
 	return c, nil
@@ -50,6 +90,7 @@ func newClient(conn net.Conn, timeout int) (*client, error) {
 	if timeout <= 0 {
 		timeout = 30
 	}
+	conn = &idleConn{Conn: conn, timeout: time.Duration(timeout) * time.Second}
 	c := &client{conn: conn, reader: bufio.NewReader(conn), timeout: time.Duration(timeout) * time.Second}
 	c.deadline()
 	r, e := c.read()
@@ -171,8 +212,11 @@ func (c *client) command(operation, command string, literal []byte) ([]response,
 			if len(parts) >= 2 && (strings.EqualFold(parts[1], "OK") || strings.EqualFold(parts[1], "NO") || strings.EqualFold(parts[1], "BAD")) {
 				c.broken = false
 			}
+			if len(parts) >= 2 && (strings.EqualFold(parts[1], "NO") || strings.EqualFold(parts[1], "BAD")) {
+				return nil, &refusalError{operation: operation}
+			}
 			if len(parts) < 2 || !strings.EqualFold(parts[1], "OK") {
-				return nil, fmt.Errorf("Yahoo rejected %s. Check the folder and server limits.", operation)
+				return nil, errTransport
 			}
 			rows = append(rows, r)
 			return rows, nil

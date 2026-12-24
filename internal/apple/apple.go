@@ -305,6 +305,9 @@ func get(o *model.Options, req model.Row) (model.Row, error) {
 			}
 			token := identifier(str(req, "account"), g.native, g.folder, id, fingerprint(item))
 			if !wanted[token] {
+				if o.Path == "mail.batch" {
+					continue
+				}
 				return nil, errors.New("Message identity changed. Refresh mail list.")
 			}
 			source := str(item, "source")

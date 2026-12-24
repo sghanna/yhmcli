@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -31,6 +32,8 @@ type part struct {
 	children     []*part
 	blindChanged bool
 	incomplete   bool
+	damaged      bool
+	unsafeWrite  bool
 }
 
 const incompleteWarning = "A MIME part may be incomplete. Check the original message before relying on its contents."
@@ -38,19 +41,44 @@ const incompleteWarning = "A MIME part may be incomplete. Check the original mes
 var decoder = &mime.WordDecoder{CharsetReader: charset.NewReaderLabel}
 var refsRE = regexp.MustCompile(`<[^\x00-\x20\x7f<>]+>`)
 
-func parse(raw []byte) (*part, error) { return parseDepth(raw, 0) }
-func parseDepth(raw []byte, depth int) (*part, error) {
+func parse(raw []byte) (*part, error)                 { return parseDepth(raw, 0) }
+func parseDepth(raw []byte, depth int) (*part, error) { return parseMode(raw, depth, false) }
+func parseReadable(raw []byte) (*part, error)         { return parseMode(raw, 0, true) }
+func parseMode(raw []byte, depth int, readable bool) (*part, error) {
 	if depth > 50 {
 		return nil, errors.New("MIME nesting too deep")
 	}
 	m, e := mail.ReadMessage(bytes.NewReader(raw))
-	if e != nil {
+	repaired := false
+	if e != nil && readable {
+		// Ignore malformed header lines only in the display path. Never repair outgoing mail.
+		lines := bytes.SplitAfterSeq(raw, []byte("\n"))
+		var clean bytes.Buffer
+		headers := true
+		for line := range lines {
+			trimmed := bytes.TrimRight(line, "\r\n")
+			if len(trimmed) == 0 {
+				headers = false
+			}
+			if headers && len(trimmed) > 0 && trimmed[0] != ' ' && trimmed[0] != '\t' && !bytes.ContainsRune(trimmed, ':') {
+				continue
+			}
+			clean.Write(line)
+		}
+		m, e = mail.ReadMessage(bytes.NewReader(clean.Bytes()))
+		repaired = true
+	}
+	if e != nil || repaired && len(m.Header) == 0 {
 		return nil, errors.New("Unable to parse message")
 	}
-	p := &part{h: textproto.MIMEHeader(m.Header)}
+	p := &part{h: textproto.MIMEHeader(m.Header), incomplete: repaired, damaged: repaired}
 	p.data, e = io.ReadAll(m.Body)
 	if e != nil {
 		return nil, errors.New("Unable to read message")
+	}
+	var encoded []byte
+	if readable && strings.EqualFold(p.h.Get("Content-Transfer-Encoding"), "base64") {
+		encoded = append([]byte(nil), p.data...)
 	}
 	switch strings.ToLower(p.h.Get("Content-Transfer-Encoding")) {
 	case "base64":
@@ -59,14 +87,30 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 		// The multipart reader consumes the newline before a boundary.
 		// A final soft break can therefore look like a truncated escape.
 		// Keep the readable content and warn about the ambiguity.
-		p.incomplete = bytes.HasSuffix(bytes.TrimRight(p.data, " \t"), []byte("="))
+		p.unsafeWrite = bytes.HasSuffix(bytes.TrimRight(p.data, " \t"), []byte("="))
+		p.incomplete = p.incomplete || p.unsafeWrite
 		p.data, e = io.ReadAll(quotedprintable.NewReader(bytes.NewReader(p.data)))
 	}
 	if e != nil {
-		return nil, errors.New("Invalid MIME encoding")
+		if !readable {
+			return nil, errors.New("Invalid MIME encoding")
+		}
+		if k, _ := p.kind(); k == "text/plain" || k == "text/html" {
+			if strings.EqualFold(p.h.Get("Content-Transfer-Encoding"), "base64") {
+				p.data, _ = io.ReadAll(base64.NewDecoder(base64.StdEncoding, bytes.NewReader(encoded)))
+			}
+		} else {
+			p.data = nil
+		}
+		p.incomplete = true
+		p.damaged = true
+		return p, nil
 	}
 	kind, params := p.kind()
 	if strings.HasPrefix(kind, "multipart/") {
+		if readable {
+			return readMultipart(p, params["boundary"], depth)
+		}
 		r := multipart.NewReader(bytes.NewReader(p.data), params["boundary"])
 		for {
 			q, err := r.NextRawPart()
@@ -81,7 +125,7 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 			if err != nil && !incomplete {
 				return nil, errors.New("Invalid MIME part")
 			}
-			child, err := parseDepth(append(headerBytes(q.Header), b...), depth+1)
+			child, err := parseMode(append(headerBytes(q.Header), b...), depth+1, readable)
 			if err != nil {
 				return nil, err
 			}
@@ -94,12 +138,71 @@ func parseDepth(raw []byte, depth int) (*part, error) {
 			}
 		}
 	} else if isMessage(kind) {
-		child, err := parseDepth(p.data, depth+1)
+		child, err := parseMode(p.data, depth+1, readable)
 		if err != nil {
-			return nil, err
+			if !readable {
+				return nil, err
+			}
+			p.incomplete = true
+			p.damaged = true
+			p.data = nil
+			return p, nil
 		}
 		p.children = []*part{child}
 		p.incomplete = p.incomplete || child.incomplete
+	}
+	return p, nil
+}
+
+// Split only complete MIME delimiter lines, so a broken child header cannot
+// prevent later siblings from being read. Strict outgoing parsing stays separate.
+func readMultipart(p *part, boundary string, depth int) (*part, error) {
+	if boundary == "" {
+		p.incomplete, p.damaged = true, true
+		return p, nil
+	}
+	marker := "--" + boundary
+	var current bytes.Buffer
+	started, closed := false, false
+	appendChild := func(truncated bool) {
+		raw := current.Bytes()
+		if !truncated {
+			raw = bytes.TrimSuffix(raw, []byte("\n"))
+			raw = bytes.TrimSuffix(raw, []byte("\r"))
+		}
+		child, err := parseMode(raw, depth+1, true)
+		if err != nil {
+			child = &part{h: textproto.MIMEHeader{"Content-Type": {"application/octet-stream"}}, damaged: true, incomplete: true}
+		}
+		child.incomplete = child.incomplete || truncated
+		p.children = append(p.children, child)
+		p.incomplete = p.incomplete || child.incomplete
+		current.Reset()
+	}
+	for line := range bytes.SplitAfterSeq(p.data, []byte("\n")) {
+		delimiter := string(bytes.TrimRight(line, "\r\n \t"))
+		if delimiter == marker || delimiter == marker+"--" {
+			if started {
+				appendChild(false)
+			}
+			if delimiter == marker+"--" {
+				closed = true
+				break
+			}
+			started = true
+		} else if started {
+			current.Write(line)
+		}
+	}
+	if !closed {
+		if started {
+			appendChild(true)
+		}
+		p.incomplete = true
+	}
+	if !started {
+		p.damaged = true
+		p.incomplete = true
 	}
 	return p, nil
 }
@@ -130,8 +233,11 @@ func decodeBase64(data []byte) ([]byte, error) {
 
 func (p *part) kind() (string, map[string]string) {
 	k, params, e := mime.ParseMediaType(p.h.Get("Content-Type"))
-	if e != nil || k == "" {
+	if (e != nil && !errors.Is(e, mime.ErrInvalidMediaParameter)) || k == "" {
 		return "text/plain", map[string]string{}
+	}
+	if params == nil {
+		params = map[string]string{}
 	}
 	return strings.ToLower(k), params
 }
@@ -146,7 +252,7 @@ func (p *part) filename() string {
 func (p *part) attachment() bool {
 	k, _ := p.kind()
 	d, _, _ := mime.ParseMediaType(p.h.Get("Content-Disposition"))
-	return d == "attachment" || p.filename() != "" || isMessage(k)
+	return d == "attachment" || p.filename() != "" || isMessage(k) || (!strings.HasPrefix(k, "multipart/") && k != "text/plain" && k != "text/html")
 }
 func decode(s string) string {
 	v, e := decoder.DecodeHeader(s)
@@ -210,6 +316,9 @@ func (p *part) checkedWire() ([]byte, error) {
 	data := p.wire()
 	var check func(*part) error
 	check = func(q *part) error {
+		if q.damaged || q.unsafeWrite {
+			return errors.New("Cannot write a message containing damaged or incomplete MIME parts")
+		}
 		for _, line := range bytes.Split(headerBytes(q.h), []byte("\r\n")) {
 			if len(line) > 998 {
 				return errors.New("Message header contains an overlong unbreakable value")
@@ -266,6 +375,7 @@ func (p *part) wireBody() []byte {
 		case "quoted-printable":
 			var b bytes.Buffer
 			w := quotedprintable.NewWriter(&b)
+			w.Binary = !strings.HasPrefix(k, "text/") || p.attachment()
 			_, _ = w.Write(body)
 			_ = w.Close()
 			body = b.Bytes()
@@ -294,7 +404,7 @@ func textContent(p *part) string {
 	return strings.ToValidUTF8(string(p.data), "�")
 }
 func findBody(p *part, kind string) *part {
-	if p.attachment() {
+	if p.attachment() || p.damaged && len(p.data) == 0 && len(p.children) == 0 {
 		return nil
 	}
 	k, _ := p.kind()
@@ -346,7 +456,7 @@ func htmlText(s string) string {
 				}
 			}
 			switch tok.Data {
-			case "p", "br", "div", "li", "tr", "h1", "h2", "h3":
+			case "p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6":
 				b.WriteByte('\n')
 			}
 		case html.EndTagToken:
@@ -356,7 +466,9 @@ func htmlText(s string) string {
 			}
 			if !inHead {
 				switch tok.Data {
-				case "p", "div", "li", "tr":
+				case "td", "th":
+					b.WriteByte('\t')
+				case "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6":
 					b.WriteByte('\n')
 				}
 			}
@@ -368,22 +480,57 @@ func htmlText(s string) string {
 	}
 	return strings.TrimSpace(regexp.MustCompile(`\n[ \t]*\n(?:[ \t]*\n)+`).ReplaceAllString(b.String(), "\n\n"))
 }
+
+// bodyParts selects one representation of each alternative, preserving mixed order.
+func bodyParts(p *part, kind string) []*part {
+	if p.attachment() || p.damaged && len(p.children) == 0 && len(p.data) == 0 {
+		return nil
+	}
+	k, _ := p.kind()
+	if k == "text/plain" || k == "text/html" {
+		return []*part{p}
+	}
+	if k == "multipart/alternative" {
+		var fallback, preferred []*part
+		for _, c := range p.children {
+			selected := bodyParts(c, kind)
+			if len(selected) > 0 {
+				fallback = selected
+			}
+			if findBody(c, kind) != nil {
+				preferred = selected
+			}
+		}
+		if len(preferred) > 0 {
+			return preferred
+		}
+		return fallback
+	}
+	var out []*part
+	for _, c := range p.children {
+		out = append(out, bodyParts(c, kind)...)
+	}
+	return out
+}
 func body(p *part, format string) string {
 	kind := "text/plain"
-	other := "text/html"
 	if format == "html" {
-		kind, other = other, kind
+		kind = "text/html"
 	}
-	if v := findBody(p, kind); v != nil {
-		return textContent(v)
-	}
-	if v := findBody(p, other); v != nil {
-		if format == "html" {
-			return "<pre>" + html.EscapeString(textContent(v)) + "</pre>"
+	var chunks []string
+	for _, v := range bodyParts(p, kind) {
+		k, _ := v.kind()
+		text := textContent(v)
+		if k != kind {
+			if format == "html" {
+				text = "<pre>" + html.EscapeString(text) + "</pre>"
+			} else {
+				text = htmlText(text)
+			}
 		}
-		return htmlText(textContent(v))
+		chunks = append(chunks, text)
 	}
-	return ""
+	return strings.Join(chunks, "\n")
 }
 func headerValid(v string) bool {
 	for _, r := range v {
@@ -518,7 +665,10 @@ func addresses(p *part, key string) []string {
 		return []string{}
 	}
 	for i, value := range a {
-		a[i] = decode(value)
+		parsed, err := (&mail.AddressParser{WordDecoder: decoder}).Parse(value)
+		if err == nil && parsed.Name != "" {
+			a[i] = strconv.Quote(parsed.Name) + " <" + mailboxAddress(parsed) + ">"
+		}
 	}
 	return a
 }
@@ -536,14 +686,18 @@ func Details(raw []byte, format string) (model.Row, error) {
 		p = &part{h: textproto.MIMEHeader(m.Header)}
 	} else {
 		var err error
-		p, err = parse(raw)
+		p, err = parseReadable(raw)
 		if err != nil {
 			return nil, err
 		}
 	}
 	from := ""
+	senderWarning := ""
 	if a := addresses(p, "From"); len(a) > 0 {
 		from = a[0]
+	} else if p.h.Get("From") != "" {
+		from = decode(p.h.Get("From"))
+		senderWarning = "Unable to parse From sender header; showing the original decoded header."
 	}
 	var date any
 	if d, e := mail.ParseDate(p.h.Get("Date")); e == nil {
@@ -589,6 +743,12 @@ links:
 			row["warning"] = incompleteWarning
 		}
 	}
+	if senderWarning != "" {
+		if warning, ok := row["warning"].(string); ok {
+			senderWarning += " " + warning
+		}
+		row["warning"] = senderWarning
+	}
 	return row, nil
 }
 
@@ -627,7 +787,12 @@ func attachments(p *part) []attachment {
 			if isMessage(k) && len(p.children) > 0 && (p.blindChanged || p.children[0].blindChanged || p.data == nil) {
 				data = p.children[0].wire()
 			}
-			out = append(out, attachment{model.Row{"id": id, "name": safeName(p.filename(), fallback), "contentType": k, "size": len(data)}, data, p})
+			meta := model.Row{"id": id, "name": safeName(p.filename(), fallback), "contentType": k, "size": len(data)}
+			if p.damaged {
+				meta["available"] = false
+				meta["warning"] = incompleteWarning
+			}
+			out = append(out, attachment{meta, data, p})
 			return
 		}
 		for _, c := range p.children {
@@ -675,11 +840,22 @@ func Export(o *model.Options, raw []byte) (model.Row, error) {
 	return model.Row{"id": o.ID, "saved": o.Out}, nil
 }
 func Downloads(o *model.Options, raw []byte) (model.Row, error) {
-	p, e := parse(raw)
+	p, e := parseReadable(raw)
 	if e != nil {
 		return nil, e
 	}
 	files := attachments(p)
+	if p.incomplete && body(p, "text") == "" {
+		good := false
+		for _, a := range files {
+			if !a.p.damaged {
+				good = true
+			}
+		}
+		if !good {
+			return nil, errors.New("No readable MIME parts remain")
+		}
+	}
 	if o.AttachmentID != "" {
 		selected := []attachment{}
 		for _, a := range files {
@@ -705,6 +881,9 @@ func Downloads(o *model.Options, raw []byte) (model.Row, error) {
 		}
 		seen := map[string]bool{}
 		for _, a := range files {
+			if a.p.damaged || a.p.incomplete {
+				return nil, errors.New("Cannot save a damaged or incomplete attachment")
+			}
 			name := a.meta["name"].(string)
 			if seen[strings.ToLower(name)] {
 				return nil, errors.New("Duplicate names. Save one --attachment-id at a time")
@@ -714,12 +893,17 @@ func Downloads(o *model.Options, raw []byte) (model.Row, error) {
 				return nil, errors.New("Output path unavailable or already exists")
 			}
 		}
+		saved := []string{}
 		for _, a := range files {
 			path := filepath.Join(root, a.meta["name"].(string))
 			if e = saveNew(path, a.data); e != nil {
+				if len(saved) > 0 {
+					return nil, fmt.Errorf("%w; already saved: %s", e, strings.Join(saved, ", "))
+				}
 				return nil, e
 			}
 			a.meta["saved"] = path
+			saved = append(saved, path)
 		}
 	}
 	rows := []model.Row{}

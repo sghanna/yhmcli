@@ -34,7 +34,7 @@ The downloads require **macOS 15 or later**. To find the right archive, open **A
 
 The archives include the Go executable and guides. No Go installation is needed. The beta binaries are ad hoc signed and **not notarized by Apple**. See [verification, build and removal instructions](docs/install.md) before running a download. If macOS blocks it, you can build from source.
 
-Already have Go 1.26 or newer and the Xcode Command Line Tools? Install the same release from source on macOS.
+Already have Go 1.27.5 or newer and the Xcode Command Line Tools? Install the same release from source on macOS.
 
 ```sh
 go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.2

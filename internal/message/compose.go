@@ -1,6 +1,7 @@
 package message
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -60,6 +61,30 @@ func attachPart(p, c *part) {
 	}
 	p.children = append(p.children, c)
 }
+
+// Normalize transport lines only after parsing. Changing the raw message
+// first could corrupt octets in an unencoded binary attachment.
+func normalizeAttachedMessage(p *part) {
+	for _, child := range p.children {
+		normalizeAttachedMessage(child)
+	}
+	if len(p.children) != 0 || !bytes.ContainsAny(p.data, "\r\n") {
+		return
+	}
+	switch strings.ToLower(p.h.Get("Content-Transfer-Encoding")) {
+	case "base64", "quoted-printable":
+		return // wireBody encodes these from decoded bytes.
+	}
+	kind, _ := p.kind()
+	if !strings.HasPrefix(kind, "text/") || p.attachment() {
+		p.h.Set("Content-Transfer-Encoding", "base64")
+		return
+	}
+	lines := bytes.ReplaceAll(p.data, []byte("\r\n"), []byte("\n"))
+	lines = bytes.ReplaceAll(lines, []byte("\r"), []byte("\n"))
+	p.data = bytes.ReplaceAll(lines, []byte("\n"), []byte("\r\n"))
+}
+
 func addFiles(p *part, paths []string) error {
 	pending := []*part{}
 	for _, path := range paths {
@@ -83,6 +108,7 @@ func addFiles(p *part, paths []string) error {
 				return errors.New("Unable to parse attached message")
 			}
 			stripBlind(inner)
+			normalizeAttachedMessage(inner)
 			q.children = []*part{inner}
 			q.h.Del("Content-Transfer-Encoding")
 		}
@@ -124,6 +150,28 @@ func stamp(p *part, account string) error {
 	}
 	return nil
 }
+func onlyAccount(values []string, account string) bool {
+	if len(values) != 1 {
+		return false
+	}
+	addr, err := mail.ParseAddress(values[0])
+	return err == nil && strings.EqualFold(addr.Address, account)
+}
+
+func replyAddresses(src *part, key string) ([]string, error) {
+	var values []string
+	for _, value := range src.h.Values(key) {
+		if strings.TrimSpace(value) != "" {
+			values = append(values, value)
+		}
+	}
+	addrs, err := ValidateAddresses(values)
+	if err != nil {
+		return nil, errors.New("Cannot parse the " + key + " header for this reply")
+	}
+	return addrs, nil
+}
+
 func Compose(o *model.Options, original []byte) ([]byte, error) {
 	sender, e := ValidateAddresses([]string{o.Account})
 	if e != nil || len(sender) != 1 {
@@ -222,30 +270,34 @@ func Compose(o *model.Options, original []byte) ([]byte, error) {
 	}
 	if reply {
 		if len(recipients["To"]) == 0 {
-			values := src.h.Values("Reply-To")
-			if len(values) == 0 || strings.TrimSpace(strings.Join(values, "")) == "" {
-				values = src.h.Values("From")
-			}
-			recipients["To"], e = ValidateAddresses(values)
+			recipients["To"], e = replyAddresses(src, "Reply-To")
 			if e != nil {
 				return nil, e
 			}
 			if len(recipients["To"]) == 0 {
-				recipients["To"], e = ValidateAddresses(src.h.Values("From"))
-				if e != nil {
-					return nil, e
+				recipients["To"], e = replyAddresses(src, "From")
+				if e != nil || len(recipients["To"]) == 0 {
+					return nil, errors.New("Cannot determine the sender from the From header")
+				}
+			}
+			// A Reply-To pointing at us alone does not prove we sent the
+			// original message. Only use its recipients for our own mail.
+			if onlyAccount(recipients["To"], o.Account) {
+				from, err := replyAddresses(src, "From")
+				if err != nil {
+					return nil, err
+				}
+				if onlyAccount(from, o.Account) {
+					recipients["To"], e = replyAddresses(src, "To")
+					if e != nil {
+						return nil, e
+					}
 				}
 			}
 		}
 		if o.ReplyAll {
 			for _, key := range []string{"To", "Cc"} {
-				values := []string{}
-				for _, value := range src.h.Values(key) {
-					if strings.TrimSpace(value) != "" {
-						values = append(values, value)
-					}
-				}
-				v, e := ValidateAddresses(values)
+				v, e := replyAddresses(src, key)
 				if e != nil {
 					return nil, e
 				}
