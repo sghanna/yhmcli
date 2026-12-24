@@ -1,8 +1,21 @@
 # Release notes
 
-## Unreleased
+## 1.0.0-beta.3 · December 24, 2026
 
-- Support Apple silicon Macs only. Version 1.0.0-beta.2 is the last release with an Intel download. Its existing downloads remain available.
+**This release supports Apple silicon Macs running macOS 15 or later.** Beta.2 was the last release for Intel Macs. Source builds now require Go 1.27.5 or later.
+
+Claude reviewed beta.2 and supplied regression tests. Codex implemented the fixes and added tests for related cases.
+
+- Read mixed text in order, including text after attachments. HTML tables and headings have clearer spacing. The reader lists unnamed files and warns when it can recover only part of a message.
+- Save intact attachments individually by ID. The client refuses to save a damaged part or forward a message with invalid base64. A missing closing boundary alone can still allow forwarding. Check the original if you see an incomplete-message warning. If a save stops partway through, the error lists files already written.
+- Preserve binary data in quoted-printable attachments and normalize line endings in attached email text. Reject an attached email with an unknown transfer encoding instead of relabeling its contents.
+- Keep decoded sender names in quotes. Flag malformed sender headers and identify the header that prevents a reply.
+- When you reply to your own sent message, use the original To recipients unless Reply-To directs the reply elsewhere. Reply-all includes Cc. Neither copies the original Bcc list.
+- Reset the IMAP and SMTP timeout as data moves. Apple Mail still uses one timeout per bridge call. Distinguish explicit server refusals from uncertain outcomes after a lost response. Check the mailbox before retrying.
+- Report how many folder names the full IMAP listing skipped because it could not decode them. Keep other Apple Mail batch results when a message changes.
+- Reject unknown command names in deny lists. Warn when no result row contains a selected field. Wrap repeated batch results only once.
+
+We tested this beta offline with synthetic messages and simulated connections. Live Yahoo sign-in, changes and delivery remain unverified.
 
 ## 1.0.0-beta.2 · December 24, 2026
 

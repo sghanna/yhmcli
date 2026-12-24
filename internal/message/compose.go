@@ -64,25 +64,41 @@ func attachPart(p, c *part) {
 
 // Normalize transport lines only after parsing. Changing the raw message
 // first could corrupt octets in an unencoded binary attachment.
-func normalizeAttachedMessage(p *part) {
+func normalizeAttachedMessage(p *part) error {
+	encoding := strings.ToLower(p.h.Get("Content-Transfer-Encoding"))
+	switch encoding {
+	case "", "7bit", "8bit", "binary", "base64", "quoted-printable":
+	default:
+		// An unknown encoding still holds encoded bytes. Replacing its label
+		// would silently change the attachment received at the other end.
+		return errors.New("Unsupported transfer encoding in attached message")
+	}
 	for _, child := range p.children {
-		normalizeAttachedMessage(child)
+		if err := normalizeAttachedMessage(child); err != nil {
+			return err
+		}
 	}
 	if len(p.children) != 0 || !bytes.ContainsAny(p.data, "\r\n") {
-		return
+		return nil
 	}
-	switch strings.ToLower(p.h.Get("Content-Transfer-Encoding")) {
-	case "base64", "quoted-printable":
-		return // wireBody encodes these from decoded bytes.
+	if encoding == "base64" || encoding == "quoted-printable" {
+		return nil // wireBody encodes these from decoded bytes.
 	}
 	kind, _ := p.kind()
-	if !strings.HasPrefix(kind, "text/") || p.attachment() {
+	switch {
+	case kind == "message/delivery-status", kind == "message/disposition-notification":
+		// These reports consist of header fields. Keep their transport encoding.
+	case strings.HasPrefix(kind, "message/"):
+		// Other message subtypes may be opaque. Never relabel them as base64.
+		return nil
+	case !strings.HasPrefix(kind, "text/") || p.attachment():
 		p.h.Set("Content-Transfer-Encoding", "base64")
-		return
+		return nil
 	}
 	lines := bytes.ReplaceAll(p.data, []byte("\r\n"), []byte("\n"))
 	lines = bytes.ReplaceAll(lines, []byte("\r"), []byte("\n"))
 	p.data = bytes.ReplaceAll(lines, []byte("\n"), []byte("\r\n"))
+	return nil
 }
 
 func addFiles(p *part, paths []string) error {
@@ -108,7 +124,9 @@ func addFiles(p *part, paths []string) error {
 				return errors.New("Unable to parse attached message")
 			}
 			stripBlind(inner)
-			normalizeAttachedMessage(inner)
+			if err := normalizeAttachedMessage(inner); err != nil {
+				return err
+			}
 			q.children = []*part{inner}
 			q.h.Del("Content-Transfer-Encoding")
 		}

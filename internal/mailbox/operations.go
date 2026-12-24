@@ -2,6 +2,7 @@ package mailbox
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/sghanna/yhmcli/internal/discovery"
@@ -269,8 +270,17 @@ func (b *box) folderCommand(o *model.Options) (model.Row, error) {
 			}
 			return model.Row{"results": []model.Row{{"id": name, "displayName": name}}}, nil
 		}
-		rows, e := b.folders()
-		return model.Row{"results": rows}, e
+		rows, skipped, e := b.listFolders()
+		if e != nil {
+			return nil, e
+		}
+		result := model.Row{"results": rows}
+		if skipped == 1 {
+			result["warning"] = "Skipped one folder because its name could not be decoded."
+		} else if skipped > 1 {
+			result["warning"] = fmt.Sprintf("Skipped %d folders because their names could not be decoded.", skipped)
+		}
+		return result, nil
 	}
 	target, e := mailboxArg(o.Name)
 	if e != nil {

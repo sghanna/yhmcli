@@ -1,7 +1,6 @@
 package apple
 
-// Copy to internal/apple/zz_findings_test.go, then:
-//   go test -count=1 -run 'TestFinding' ./internal/apple
+// Run these regression tests with go test -count=1 -run 'TestFinding' ./internal/apple
 
 import (
 	"fmt"

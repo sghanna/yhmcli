@@ -88,3 +88,31 @@ func TestAttachedMessageWireLineEndings(t *testing.T) {
 		t.Fatal("binary payload changed")
 	}
 }
+
+func TestAttachedMessageTransferTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name, kind, encoding, body string
+		reject                     bool
+	}{
+		{"unknown", "application/octet-stream", "x-uuencode", "begin 644 a\n#0V%T\n\140\nend", true},
+		{"status", "message/delivery-status", "7bit", "Reporting-MTA: dns; mx.example.org\n\nAction: failed\nStatus: 5.0.0", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "attached.eml")
+			data := "From: author@example.org\nContent-Type: multipart/mixed; boundary=x\n\n--x\nContent-Type: " + tc.kind + "\nContent-Transfer-Encoding: " + tc.encoding + "\n\n" + tc.body + "\n--x--\n"
+			if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			wire, err := Compose(&model.Options{Path: "mail.drafts.create", Account: account, Attach: []string{file}}, nil)
+			if tc.reject {
+				if err == nil || !strings.Contains(err.Error(), "transfer encoding") || len(wire) > 0 {
+					t.Fatalf("expected a transfer encoding error, got %v and %d bytes", err, len(wire))
+				}
+				return
+			}
+			if err != nil || !bytes.Contains(wire, []byte("Content-Transfer-Encoding: 7bit\r\n")) || !bytes.Contains(wire, []byte(strings.ReplaceAll(tc.body, "\n", "\r\n"))) {
+				t.Fatalf("delivery report was recoded: %v, %q", err, wire)
+			}
+		})
+	}
+}

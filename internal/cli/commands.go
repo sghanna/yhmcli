@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const Version = "1.0.0-beta.2"
+const Version = "1.0.0-beta.3"
 
 type request struct {
 	model.Options
@@ -46,7 +46,7 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 	g.BoolVar(&r.Concise, "concise", false, "Omit bodies and previews")
 	g.BoolVar(&r.ResultsOnly, "results-only", false, "Return JSON rows without paging metadata")
 	g.StringVar(&r.Select, "select", os.Getenv("YHMCLI_SELECT"), "Return fields by name, separated with commas")
-	g.IntVar(&r.Timeout, "timeout", 60, "Network or Mail timeout in seconds (1–600)")
+	g.IntVar(&r.Timeout, "timeout", 60, "IMAP/SMTP inactivity or total Apple Mail call in seconds (1–600)")
 	g.Var(&stickyBool{target: &r.DryRun}, "dry-run", "Preview options offline with no changes or sends")
 	g.Lookup("dry-run").NoOptDefVal = "true"
 	g.BoolVar(&r.Force, "force", false, "Confirm without a prompt. Review the operation first")

@@ -5,7 +5,7 @@ description: Find Yahoo Mail messages, trace replies and summarize selected fold
 
 # Yahoo Mail
 
-Use the installed `yhmcli` executable. Check `yhmcli version` first. The workflows below need the Go beta.2 build. If a flag is unavailable, explain the gap. Never install anything, handle sign-in, ask for passwords, change permissions or silently switch accounts or backends. Read the [agent guide](docs/agents.md) before first use.
+Use the installed `yhmcli` executable. Check `yhmcli version` first. These examples use yhmcli 1.0.0-beta.3 on Apple silicon. If a flag is unavailable, explain the gap. Never install anything, handle sign-in, ask for passwords, change permissions or silently switch accounts or backends. Read the [agent guide](docs/agents.md) before first use.
 
 ## Start with the smallest useful read
 

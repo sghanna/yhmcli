@@ -1,7 +1,6 @@
 package cli
 
-// Copy to internal/cli/zz_findings_test.go, then:
-//   go test -count=1 -run 'TestFinding' ./internal/cli
+// Run these regression tests with go test -count=1 -run 'TestFinding' ./internal/cli
 
 import (
 	"bytes"

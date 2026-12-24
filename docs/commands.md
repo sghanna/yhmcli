@@ -1,6 +1,6 @@
 # Command reference
 
-`yhmcli` v1.0.0-beta.2 is a public prerelease with multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
+`yhmcli` v1.0.0-beta.3 is a public prerelease with multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
 
 ## Find a command
 
@@ -205,7 +205,7 @@ Search with the shared listing options. `QUERY` is optional and literal. It is n
 
 ### Search across folders
 
-The following examples use beta.2. Choose one account and backend first. Search the inbox, sent messages and archive together with `--scope conversation`. To choose specific folders, repeat `--folder` with paths from `mail folders list`. The two forms are mutually exclusive. An ordinary search still uses the selected folder, which defaults to Inbox.
+Choose one account and backend first. Search the inbox, sent messages and archive together with `--scope conversation`. To choose specific folders, repeat `--folder` with paths from `mail folders list`. The two forms are mutually exclusive. An ordinary search still uses the selected folder, which defaults to Inbox.
 
 ```sh
 yhmcli mail search receipt --scope conversation --no-body --json
@@ -250,7 +250,7 @@ yhmcli mail get "$id" --format eml --out ./message.eml --dry-run
 
 `--out FILE` is valid only with `--format eml`. Remove `--dry-run` to save to a new file. Existing paths are refused. Without `--out`, EML goes to binary stdout and requires redirection or a pipe. EML to stdout cannot be combined with `--json`, `--plain`, `--wrap-untrusted` or `--select`. The client refuses raw EML output to a terminal. Direct IMAP also bounds an individual response literal to 100 MiB and a response to 256 MiB, so oversized messages can fail retrieval.
 
-Mixed messages show readable text in order, including text after an attachment. The reader chooses one version of alternative text and HTML. A damaged part triggers a warning. You can still read usable parts and save intact attachments by ID. A damaged attachment cannot be saved, and the client can refuse to forward a damaged message. An unparseable sender appears with a warning and must be verified before replying. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary or a quoted-printable part ends in an ambiguous soft line break, the reader keeps decodable parts and warns that content may be incomplete.
+Mixed messages show readable text in order, including text after an attachment. The reader chooses one version of alternative text and HTML. A damaged part triggers a warning. You can still read usable parts and save intact attachments by ID. A damaged attachment cannot be saved, and the client can refuse to forward a damaged message. An unparseable sender appears with a warning and must be verified before replying. Other messages in a batch remain available. The reader accepts spaces, tabs and omitted padding in otherwise valid base64. If a multipart message lacks its closing boundary or a quoted-printable part ends in an ambiguous soft line break, the reader keeps decodable parts and warns that content may be incomplete. A missing closing boundary alone does not prevent forwarding. Check the original before forwarding a message with that warning.
 
 Direct reads use a read-only folder selection and BODY.PEEK. Apple Mail reads depend on locally available source. Use direct IMAP when original EML bytes matter.
 
@@ -364,7 +364,7 @@ yhmcli mail folders list --json
 yhmcli mail folders list --well-known drafts --json
 ```
 
-List folder IDs and display names. Direct mode also returns IMAP flags and hierarchy delimiters. Apple Mail folder paths use slash separators.
+List folder IDs and display names. Direct mode also returns IMAP flags and hierarchy delimiters. The full list warns how many folder names it skipped because it could not decode them. Apple Mail folder paths use slash separators.
 
 `--well-known` selects one of `archive`, `deleteditems`, `inbox`, `junkemail`, `sent` or `drafts`. Direct mode resolves server special-use flags with known-name fallbacks. Apple Mail resolves known names among the account's top-level folders and requires a unique match.
 

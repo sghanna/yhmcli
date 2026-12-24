@@ -177,9 +177,15 @@ func unquote(s string) (string, error) {
 	return b.String(), nil
 }
 func (b *box) folders() ([]model.Row, error) {
+	rows, _, err := b.listFolders()
+	return rows, err
+}
+
+func (b *box) listFolders() ([]model.Row, int, error) {
+	skipped := 0
 	rows, e := b.c.command("folder listing", `LIST "" "*"`, nil)
 	if e != nil {
-		return nil, e
+		return nil, 0, e
 	}
 	out := []model.Row{}
 	for _, r := range rows {
@@ -188,7 +194,7 @@ func (b *box) folders() ([]model.Row, error) {
 		}
 		m := listPattern.FindStringSubmatch(r.text)
 		if m == nil {
-			return nil, errors.New("Unexpected IMAP folder list.")
+			return nil, 0, errors.New("Unexpected IMAP folder list.")
 		}
 		name := strings.TrimSpace(m[3])
 		if len(r.literals) > 0 {
@@ -196,19 +202,20 @@ func (b *box) folders() ([]model.Row, error) {
 		} else if strings.HasPrefix(name, `"`) {
 			name, e = unquote(name)
 			if e != nil {
-				return nil, e
+				return nil, 0, e
 			}
 		}
 		name, e = mailboxName(name)
 		if e != nil {
 			// Do not guess a server folder name or expose an unusable action target.
+			skipped++
 			continue
 		}
 		var delimiter any
 		if !strings.EqualFold(m[2], "NIL") {
 			delimiter, e = unquote(m[2])
 			if e != nil {
-				return nil, e
+				return nil, 0, e
 			}
 		}
 		flags := strings.Fields(m[1])
@@ -217,7 +224,7 @@ func (b *box) folders() ([]model.Row, error) {
 		}
 		out = append(out, model.Row{"id": name, "displayName": name, "flags": flags, "delimiter": delimiter})
 	}
-	return out, nil
+	return out, skipped, nil
 }
 func (b *box) special(role string) (string, error) {
 	rows, e := b.folders()

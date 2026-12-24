@@ -4,20 +4,13 @@
 
 ## Download a release
 
-**Intel Mac users** can still download beta.2 below. Starting with the next release, yhmcli will support Apple silicon only.
+You need an **Apple silicon Mac running macOS 15 or later**. We tested this build on macOS 15.7.4. To check your Mac, open **Apple menu → About This Mac** and look for an Apple M-series chip.
 
-The downloads require **macOS 15 or later**. We tested the Apple silicon build on macOS 15.7.4. We cross-compiled the Intel build and haven’t run it on Intel hardware.
-
-Open the [beta.2 release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.2). Download `SHA256SUMS` and the archive matching your Mac into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.
-
-A Mac with an M-series chip uses `arm64`. An Intel Mac uses `amd64`. Run `uname -m` to check the architecture of this shell. Under Rosetta the shell may report `x86_64` on Apple silicon, so use About This Mac if in doubt.
-
-Use the following commands for Apple silicon. For Intel, change the first line to `arch=amd64`.
+Open the [beta.3 release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.3). Download `SHA256SUMS` and `yhmcli_1.0.0-beta.3_darwin_arm64.tar.gz` into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.
 
 ```sh
-arch=arm64
-name="yhmcli_1.0.0-beta.2_darwin_$arch"
-grep -F "  $name.tar.gz" SHA256SUMS | shasum -a 256 -c -
+name="yhmcli_1.0.0-beta.3_darwin_arm64"
+shasum -a 256 -c SHA256SUMS
 ```
 
 Continue only if you see your archive name followed by `OK`. A checksum detects a mismatched download. Obtain both files from the project release page you trust.
@@ -28,7 +21,7 @@ cd "$name"
 ./yhmcli --version
 ```
 
-Expect `yhmcli 1.0.0-beta.2`. This beta uses an ad hoc signature, without an Apple Developer ID or notarization. If macOS declines to run the download, leave the protection in place and use the source option below.
+Expect `yhmcli 1.0.0-beta.3`. This beta uses an ad hoc signature, without an Apple Developer ID or notarization. If macOS declines to run the download, leave the protection in place and use the source option below.
 
 To make the command available outside that folder, first check whether `command -v yhmcli` already finds a copy. If it does, identify it before installing a second one. For a new install, run
 
@@ -46,7 +39,7 @@ The export lasts for this shell. Add the export line to `~/.zshrc` if you want t
 Use Go 1.27.5 or newer and Apple's Command Line Tools for the native Keychain bridge. Check them with `go version` and `xcode-select -p`. Use a normal macOS build with cgo enabled.
 
 ```sh
-go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.2
+go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.3
 bin="$(go env GOBIN)"
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 yhmcli --version

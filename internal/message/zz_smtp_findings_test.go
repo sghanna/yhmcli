@@ -1,7 +1,6 @@
 package message
 
-// Copy to internal/message/zz_smtp_test.go, then:
-//   go test -count=1 -run 'TestSMTPFinding' ./internal/message
+// Run these regression tests with go test -count=1 -run 'TestSMTPFinding' ./internal/message
 
 import (
 	"bufio"

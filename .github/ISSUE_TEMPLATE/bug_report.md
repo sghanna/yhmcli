@@ -14,5 +14,5 @@ Thanks for testing yhmcli. Please replace actual mail, addresses, subjects, IDs,
 
 **Setup**
 - yhmcli version
-- macOS version and Apple silicon or Intel
+- macOS version and Mac chip
 - Apple Mail, direct Yahoo or offline preview

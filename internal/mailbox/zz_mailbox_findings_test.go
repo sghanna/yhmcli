@@ -1,7 +1,6 @@
 package mailbox
 
-// Copy to internal/mailbox/zz_findings_test.go, then:
-//   go test -count=1 -run 'TestFinding' ./internal/mailbox
+// Run these regression tests with go test -count=1 -run 'TestFinding' ./internal/mailbox
 
 import (
 	"bufio"
@@ -10,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sghanna/yhmcli/internal/model"
 )
 
 // oneReply logs in to a tiny server that answers every other command with body.
@@ -178,5 +179,30 @@ func TestFindingJIdleReadAndUpload(t *testing.T) {
 				t.Fatal("idle timeout not enforced")
 			}
 		})
+	}
+}
+
+func TestFolderListReportsSkippedNames(t *testing.T) {
+	for _, skipped := range []int{0, 1, 2} {
+		list := "* LIST () \"/\" \"INBOX\"\r\n"
+		if skipped > 0 {
+			list += "* LIST () \"/\" \"R&D\"\r\n"
+		}
+		if skipped == 2 {
+			list += "* LIST () \"/\" \"R&E\"\r\n"
+		}
+		b := oneReply(t, 2, func(string) (string, time.Duration) { return list + "{tag} OK done\r\n", 0 })
+		r, err := b.folderCommand(&model.Options{Path: "mail.folders.list"})
+		if err != nil || len(r["results"].([]model.Row)) != 1 {
+			t.Fatal(r, err)
+		}
+		if skipped > 0 {
+			w, _ := r["warning"].(string)
+			if !strings.Contains(w, []string{"", "one folder", "2 folders"}[skipped]) || strings.Contains(w, "R&") {
+				t.Fatalf("expected skipped count without folder names: %v", r)
+			}
+		} else if r["warning"] != nil {
+			t.Fatalf("unexpected warning: %v", r)
+		}
 	}
 }

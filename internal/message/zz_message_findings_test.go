@@ -1,7 +1,6 @@
 package message
 
-// Copy to internal/message/zz_findings_test.go, then:
-//   go test -count=1 -run 'TestFinding' ./internal/message
+// Run these regression tests with go test -count=1 -run 'TestFinding' ./internal/message
 // Each test states the behavior a reader would expect. On v1.0.0-beta.2 they fail.
 
 import (

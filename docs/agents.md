@@ -38,7 +38,7 @@ If an assistant suggests taking action, inspect the original message and recipie
 
 ## Check whether a message got a reply
 
-With beta.2, begin with a header-only search. Keep the existing safety settings. The example allowlist above permits only listing. A host configured for this workflow also needs `mail.search` and `mail.thread`. Have the user choose the permitted commands before starting.
+Begin with a header-only search. Keep the existing safety settings. The example allowlist above permits only listing. A host configured for this workflow also needs `mail.search` and `mail.thread`. Have the user choose the permitted commands before starting.
 
 ```sh
 yhmcli mail search --from lee@example.org --subject Lunch --folder INBOX --scan-limit 25 --no-body --json --no-input --no-write --no-send --wrap-untrusted
