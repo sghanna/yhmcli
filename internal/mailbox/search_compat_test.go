@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPartialOrdinarySearchFallback(t *testing.T) {
@@ -91,5 +92,30 @@ func TestPartialOrdinarySearchSafetyLimit(t *testing.T) {
 	b := w.start(t)
 	if _, err := b.search([]string{"UNDELETED"}, 1, false, 0); err == nil || !strings.Contains(err.Error(), "oversized") {
 		t.Fatal(err)
+	}
+}
+
+// A server may stop returning ESEARCH after the first page. Only the
+// unambiguous first page may advance the cursor for the ordinary retry.
+func TestOrdinaryRetryAfterPartialPage(t *testing.T) {
+	b := oneReply(t, 2, func(cmd string) (string, time.Duration) {
+		var row string
+		switch cmd {
+		case "UID SEARCH RETURN (PARTIAL -1:-2) UNDELETED":
+			row = `* ESEARCH (TAG "{tag}") UID PARTIAL (-1:-2 104:105)`
+		case "UID SEARCH RETURN (PARTIAL -1:-2) UNDELETED UID 1:103":
+			row = "* SEARCH 101"
+		case "UID SEARCH UNDELETED UID 1:103":
+			row = "* SEARCH 101 102 103"
+		default:
+			return "{tag} BAD unexpected cursor or query\r\n", 0
+		}
+		return row + "\r\n{tag} OK done\r\n", 0
+	})
+	b.limit = 2
+	b.caps["PARTIAL"] = true
+	got, err := b.search([]string{"UNDELETED"}, 4, false, 0)
+	if err != nil || !reflect.DeepEqual(got, []uint32{105, 104, 103, 102}) {
+		t.Fatalf("got %v, %v", got, err)
 	}
 }

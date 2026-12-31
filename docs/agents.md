@@ -47,4 +47,4 @@ yhmcli mail thread --id "$id" --scope conversation --scan-limit 50 --top 25 --js
 
 Use the first command’s opaque ID for the second. Check dates and addresses. An In-Reply-To link to the original gives stronger evidence than a matching subject or a later message elsewhere in the thread. A message in Sent shows a sent copy. It cannot prove receipt. If Archive was inaccessible, say so. If a scan stopped early, say how much it covered. Respect a cumulative read limit across searches.
 
-The [assistant skill](../SKILL.md) includes recipes for receipts, unread triage, attachment discovery and follow-ups. The [fictional mailbox tests](../internal/apple/workflows_test.go) check the evidence available for twelve questions without accessing Apple Mail.
+The [assistant skill](../SKILL.md) includes recipes for receipts, unread triage, attachment discovery and follow-ups. The [fictional mailbox tests](https://github.com/sghanna/yhmcli/blob/v1.0.0-beta.4/internal/apple/workflows_test.go) check the evidence available for twelve questions without accessing Apple Mail.

@@ -2,10 +2,10 @@
 
 [Home](../README.md) · [Contributing](../CONTRIBUTING.md)
 
-Use an Apple silicon Mac running macOS 15 or later with Go 1.27.5 or newer, cgo enabled and the Xcode Command Line Tools. The executable uses Security.framework through a small native bridge. An embedded JavaScript for Automation file talks to Apple Mail. No JavaScript package manager is required.
+Use an Apple silicon Mac running macOS 15 or later with Go 1.27.5 or newer, cgo enabled and the Xcode Command Line Tools. The executable uses Security.framework for Keychain access and AppKit and WebKit for guided setup. An embedded JavaScript for Automation file talks to Apple Mail. No JavaScript package manager is required.
 
 ```sh
-git clone --branch v1.0.0-beta.3 https://github.com/sghanna/yhmcli.git
+git clone --branch v1.0.0-beta.4 https://github.com/sghanna/yhmcli.git
 cd yhmcli
 go mod verify
 go test -race -count=1 ./...
@@ -22,6 +22,7 @@ To work on current development, clone without the branch argument. Go may downlo
 | `cmd/yhmcli` | Process entry point |
 | `internal/cli` | Commands, environment policy, confirmation and display |
 | `internal/model` | Request and result types |
+| `internal/setup` | Guided local Mac sign-in and embedded HTML |
 | `internal/account` | Address registry and macOS Keychain |
 | `internal/apple` | Mail automation, account checks and IDs |
 | `internal/mailbox` | IMAP, TLS checks, folders and delta tracking |
@@ -29,7 +30,7 @@ To work on current development, clone without the branch argument. Go may downlo
 
 ## Release checks
 
-Starting with 1.0.0-beta.3, yhmcli supports only Apple silicon Macs running macOS 15 or later. Beta.2 was the last release with an Intel download. Keep the existing beta.1 and beta.2 assets and checksums intact.
+Starting with 1.0.0-beta.3, yhmcli supports only Apple silicon Macs running macOS 15 or later. Beta.2 was the last release with an Intel download. Keep all prior assets and checksums intact.
 
 1. Start with a clean checkout on Apple silicon. Run `make check` and `make release-build`. The release target builds `dist/darwin_arm64/yhmcli` with cgo and checks that the only architecture is `arm64`. Ordinary `make build` uses the local development environment.
 2. Sign the executable. Check `go version -m`, the Security.framework link in `otool -L` and the signature with `codesign --verify --strict`.

@@ -3,9 +3,9 @@
 Find a receipt, catch up on unread mail or prepare a reply without leaving your terminal. If Yahoo already works in Apple Mail, you can start reading without creating another password.
 
 > [!IMPORTANT]
-> **Public beta · 1.0.0-beta.3 · currently undergoing testing**
+> **Public beta · 1.0.0-beta.4 · Apple silicon · macOS 15 or later**
 >
-> Thanks for trying it early. Start with the offline example below. We tested this release with simulated mail servers and Apple Mail fixtures. An earlier build also read a synced Yahoo inbox through Apple Mail. Direct Yahoo sign-in, mailbox changes and delivery still need end-to-end testing. Use a test account for changes and your usual mail app for anything important.
+> Start with a preview or a read-only command. We verified direct Yahoo sign-in and one Inbox header during development. We tested the new setup window with sample credentials. Live mailbox changes and sending still need testing. Use a test account for changes.
 
 [Install](#install) · [First five messages](#read-your-first-five-messages) · [Command reference](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) · [Give feedback](#help-test-the-beta)
 
@@ -19,18 +19,18 @@ yhmcli mail search receipt --scope conversation --no-body --dry-run --json
 
 The preview leaves your account untouched. With a selected account, use the [search and conversation guide](docs/commands.md#search-across-folders) to find a message, trace replies and check which folders the search covered. Apple Mail remains read-only.
 
-**What changed in beta.3?** You can read the intact parts of a damaged message, save intact attachments by ID and follow up on a sent message without addressing the reply to yourself. Claude reviewed beta.2 and Codex implemented the fixes. The [release notes](CHANGELOG.md) also credit AGY (Antigravity) for the earlier beta.2 recommendations.
+**New in beta.4** · Run `yhmcli auth setup` to connect Yahoo with a guided Mac window. Direct search now handles a Yahoo response that could make the first Inbox listing fail even after a successful login. [Read the release notes](CHANGELOG.md).
 
 ## Install
 
-**Apple silicon · macOS 15 or later**. [Download yhmcli 1.0.0-beta.3](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.3/yhmcli_1.0.0-beta.3_darwin_arm64.tar.gz) and [SHA256SUMS](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.3/SHA256SUMS). [Verify the archive](docs/install.md) before you run it.
+**Apple silicon · macOS 15 or later**. [Download yhmcli 1.0.0-beta.4](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.4/yhmcli_1.0.0-beta.4_darwin_arm64.tar.gz) and [SHA256SUMS](https://github.com/sghanna/yhmcli/releases/download/v1.0.0-beta.4/SHA256SUMS). [Verify the archive](docs/install.md) before you run it.
 
 The archive includes the executable and guides. You don't need Go. The executable is ad hoc signed and **not notarized by Apple**. If macOS blocks it, leave the protection in place and build from source. [Beta.2](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.2) was the last release for Intel Macs.
 
 Already have Go 1.27.5 or newer and the Xcode Command Line Tools? Install the same release from source on macOS.
 
 ```sh
-go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.3
+go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.4
 yhmcli --version
 ```
 
@@ -57,11 +57,28 @@ That's a complete first run. Nothing was saved or sent. You can use `--dry-run` 
 | Read, search or check attachments in a synced Yahoo account | [Apple Mail](docs/authentication.md#apple-mail) | Mail open on this Mac and permission to control it |
 | Work directly with Yahoo, including organizing, drafts and sending | [Direct Yahoo](docs/authentication.md#direct-yahoo) | A Yahoo app password and macOS Keychain |
 
-**Building from this branch on a Mac?** Run `yhmcli auth setup` for a guided sign-in. The window walks you through [creating a Yahoo app password](docs/authentication.md#guided-mac-setup) and saves it in macOS Keychain after Yahoo accepts it. The downloadable beta.3 uses `auth login` in Terminal.
+## Read your first five messages
+
+### Connect directly to Yahoo
+
+```sh
+yhmcli auth setup
+```
+
+Choose **Open Yahoo Security**. In **External connections**, choose **App passwords** and create one for **yhmcli**. Return to the Mac window and enter your Yahoo address and the generated app password. Use your regular password only on Yahoo’s website. The app checks sign-in before saving the code in macOS Keychain.
+
+If you already registered this account, skip setup. Run these commands to check the connection and list up to five Inbox messages. If you registered multiple accounts, add `--account you@yahoo.com` to each command with your own address.
+
+```sh
+yhmcli auth status --check --no-write --no-send
+yhmcli mail list --top 5 --no-write --no-send
+```
+
+An app password can also allow mailbox changes and sending. The flags above restrict these commands only. [See the account guide](docs/authentication.md#direct-yahoo) for the Terminal prompt, multiple accounts and revocation. If Yahoo doesn’t offer an app password, you can read a synced account through Apple Mail.
+
+### Read through Apple Mail
 
 Direct Yahoo is the default. The Apple Mail connection is read-only for your mailbox. You choose one account at a time. A failed Apple Mail request never switches to direct sign-in.
-
-## Read your first five messages
 
 Open Mail, let it sync and replace `you@yahoo.com` with the address Mail shows for your Yahoo account. In a new terminal window, run
 

@@ -591,8 +591,15 @@ func (b *box) fetch(uids []uint32, full bool) (map[uint32]item, error) {
 		wanted := map[uint32]bool{}
 		group := []string{}
 		for _, u := range uids[start:end] {
+			// A batch can request the same message more than once.
+			if _, fetched := items[u]; fetched || wanted[u] {
+				continue
+			}
 			wanted[u] = true
 			group = append(group, strconv.FormatUint(uint64(u), 10))
+		}
+		if len(group) == 0 {
+			continue
 		}
 		body := "BODY.PEEK[HEADER]"
 		if full {
@@ -616,6 +623,9 @@ func (b *box) fetch(uids []uint32, full bool) (map[uint32]item, error) {
 			}
 			if !ok {
 				continue
+			}
+			if _, duplicate := items[u]; duplicate {
+				return nil, errors.New("Yahoo returned multiple message payloads for one UID.")
 			}
 			flagValues, ok := fields["FLAGS"].([]any)
 			if !ok {

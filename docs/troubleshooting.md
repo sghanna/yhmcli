@@ -22,6 +22,10 @@ Open Mail, check that your Yahoo inbox is syncing and use the exact email addres
 
 Check the selected folder and the account first. Try listing folders, widening the dates and removing extra filters. A full page can have a continuation cursor. Read any warnings. Synced data can be incomplete, and a provider may hide older results. Direct search uses IMAP. Apple Mail looks at subject, sender and message text, which can be slow. Narrow with `--after` or `--from` before increasing `--timeout`.
 
+## Yahoo returned too many results
+
+A single IMAP response line can contain up to 1 MiB. A large folder can reach this limit when Yahoo returns all matching message IDs together. Narrow a list or search with `--after` and `--before`. For `mail delta`, the line limit can stop a sync below the 250,000-ID maximum. Delta has no date filters. Keep the last successful token and use a date-limited search for the messages you need.
+
 ## The ID stopped working
 
 List the folder again. Copy the entire ID from a fresh result using the same connection and account. Moves, mailbox identity changes and index rebuilds can invalidate old IDs. Don't edit the ID.

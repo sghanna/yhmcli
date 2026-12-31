@@ -14,7 +14,7 @@ The [macOS Automation grant](https://support.apple.com/guide/mac-help/mchl078175
 
 ## Direct Yahoo
 
-- Use one dedicated [app password](https://help.yahoo.com/kb/account/sln15241.html) per installation. Enter it only at the hidden prompt. It may permit reading, writing and sending. No provider-enforced read-only scope has been established.
+- Use one dedicated [app password](https://help.yahoo.com/kb/account/sln15241.html) per installation. Enter it only in the masked field in `auth setup` or at the hidden Terminal prompt in `auth login`. It may permit reading, writing and sending. No provider-enforced read-only scope has been established.
 - The Go client verifies certificates and hostnames for [Yahoo's IMAP and SMTP endpoints](https://help.yahoo.com/kb/imap-settings-sln4075.html), `imap.mail.yahoo.com:993` and `smtp.mail.yahoo.com:465`. TLS starts before authentication. `doctor` contacts those servers without logging in.
 - The password goes into macOS Keychain under `com.github.sghanna.yhmcli.app-password.v1`. The address is the item key. The account registry under `~/.config/yhmcli/accounts.json` contains addresses. When yhmcli writes the registry, it restricts the directory and file to the owner. Reading an existing registry leaves its permissions unchanged. Local privileged software and password copies in memory remain risks.
 - To disconnect, use [the sign-out steps](authentication.md#disconnect). Local logout and server-side revocation are separate. If the registry update fails, retry logout with the exact address to clear a potential orphaned Keychain item.
@@ -34,3 +34,5 @@ Keep shell history, captured output, address lists, IDs, draft previews, paging 
 ## What has been checked
 
 The beta includes offline tests for identity checks, confirmation gates, local file handling, mocked Keychain operations, synthetic Apple Mail responses, IMAP protocol behavior and SMTP with a test server. An anonymous connection check reached both Yahoo endpoints. We also read a synced Yahoo inbox through Apple Mail. A second listing showed the same read flags for the sampled messages. These checks don't validate your account's eligibility, interactive permissions, real mailbox changes or end-to-end delivery.
+
+During development, direct IMAP sign-in and a single Inbox header read succeeded. The setup window was tested with fictional credentials. No live write or send was part of that check.

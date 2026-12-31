@@ -1,6 +1,6 @@
 # Command reference
 
-`yhmcli` v1.0.0-beta.3 is a public prerelease with multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
+`yhmcli` v1.0.0-beta.4 is a public prerelease with multi-folder search and Apple Mail threads. Use this reference to read mail, preview changes and inspect delivery details before sending. Begin with [authentication](authentication.md) for account setup and [security](security.md) for credential and data handling. See [scripting](scripting.md) for automation and the [README](../README.md) for installation.
 
 ## Find a command
 
@@ -309,7 +309,7 @@ Direct mode only, requiring UIDONLY. `-f` or `--folder` selects the folder. `-n`
 
 The first call reports current messages. Later calls report new IDs, read/star changes and removals. Rows contain `id` with read/star state, or `removed: true`. Bodies are not fetched. Repeat with the returned `deltaToken` until `deltaComplete` is true, then retain that token for the next check. Keep the JSON envelope so these fields remain available.
 
-Each call compares three searches and can reflect concurrent changes on a later run. A folder can contain at most 250,000 messages in this snapshot and a token can contain at most 2 MiB of text. Tokens contain private, unencrypted metadata. Restart without a token after an account, folder or UIDVALIDITY mismatch.
+Each call compares three searches and can reflect concurrent changes on a later run. A folder can contain at most 250,000 messages in this snapshot and a token can contain at most 2 MiB of text. A single search response line over 1 MiB can stop a sync before it reaches those limits. Tokens contain private, unencrypted metadata. Restart without a token after an account, folder or UIDVALIDITY mismatch.
 
 ### `mail attachments ID`
 

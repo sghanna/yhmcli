@@ -117,7 +117,8 @@ function bridge(request, accounts) {
  const acct={emailAddresses:()=>['synthetic@yahoo.com'],enabled:()=>true,
   serverName:()=> 'imap.mail.yahoo.com',port:()=>993,usesSsl:()=>true,id:()=> 'native'};
  const r=bridge({action:'auth.status',account:'synthetic@yahoo.com'},
-  [{emailAddresses:()=>null},{emailAddresses:()=>undefined},acct]);
+  [{emailAddresses:()=>null},{emailAddresses:()=>undefined},
+   {emailAddresses:()=>[null,42,'other@example.org']},acct]);
  assert.equal(r.ok,true);
  const msg={exists:()=>true,id:()=>1,subject:()=> 'Synthetic',sender:()=> 'sender@example.org',
   dateReceived:()=>new Date(NaN),readStatus:()=>false,flaggedStatus:()=>false,

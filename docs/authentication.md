@@ -34,7 +34,7 @@ Use this route for direct IMAP reads and SMTP submission. It requires a Yahoo-is
 
 ### Guided Mac setup
 
-In a build that includes `auth setup`, run the following from an interactive terminal. The beta.3 release still uses the [Terminal steps](#terminal-setup) below.
+Run the following in an interactive Mac terminal. If you prefer a hidden Terminal prompt, use [Terminal setup](#terminal-setup).
 
 ```sh
 yhmcli auth setup

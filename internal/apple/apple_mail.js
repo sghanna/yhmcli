@@ -11,7 +11,7 @@ function run() {
     let stage = "account";
     try {
         const matches = mail.accounts().filter(a =>
-            (a.emailAddresses() || []).some(e => e.toLowerCase() === request.account));
+            (a.emailAddresses() || []).some(e => typeof e === 'string' && e.toLowerCase() === request.account));
         if (matches.length !== 1) return failure("ambiguous");
         const acct = matches[0];
         if (!acct.enabled() || acct.serverName().toLowerCase() !== "imap.mail.yahoo.com" ||

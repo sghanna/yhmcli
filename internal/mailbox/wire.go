@@ -112,7 +112,7 @@ func (c *client) line() (string, error) {
 			return "", errTransport
 		}
 		if len(out)+len(p) > 1<<20 {
-			return "", errors.New("IMAP response line exceeds the safety limit.")
+			return "", errors.New("IMAP response line exceeds 1 MiB. For mail list or search, narrow the date range.")
 		}
 		out = append(out, p...)
 		if !more {

@@ -418,6 +418,9 @@ func (b *box) attachmentMetadata(ids []uint32) (map[uint32]bool, error) {
 			if e != nil {
 				continue
 			}
+			if _, duplicate := out[uid]; duplicate {
+				return nil, errors.New("Yahoo returned multiple attachment structures for one UID.")
+			}
 			out[uid] = has
 		}
 	}

@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const Version = "1.0.0-beta.3+mac-setup"
+const Version = "1.0.0-beta.4"
 
 type request struct {
 	model.Options

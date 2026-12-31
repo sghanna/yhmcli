@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.0.0-beta.4 · December 31, 2026
+
+**Guided Mac sign-in and a fix for Yahoo Inbox searches.** For Apple silicon Macs running macOS 15 or later. Beta.2 remains the last Intel download.
+
+- Run `yhmcli auth setup` for a local sign-in window. Create a dedicated app password on Yahoo’s site and enter it in the masked field. The client checks IMAP before saving it to macOS Keychain. Existing registrations still work. The hidden Terminal prompt remains available through `auth login`.
+- If Yahoo answers a paged search with an ordinary list, the client repeats the search once without paging. It rejects conflicting results, invalid IDs and explicit truncation. A very large search can still exceed the response limit. Narrow the date range if that happens.
+- Reject duplicate payloads or attachment structures for a single message instead of silently choosing the last one. Skip malformed address entries when looking up Apple Mail accounts. AGY (Gemini Hydrogen) found both issues in synthetic tests.
+- Clarify where to enter app passwords and how to handle large searches. Claude also found a broken guide link in the download.
+- During development we verified direct sign-in and retrieved one Inbox header without requesting the body. The window was tested with fictional credentials. Real changes and delivery remain unverified.
+
 ## 1.0.0-beta.3 · December 24, 2026
 
 **This release supports Apple silicon Macs running macOS 15 or later.** Beta.2 was the last release for Intel Macs. Source builds now require Go 1.27.5 or later.

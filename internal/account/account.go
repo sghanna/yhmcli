@@ -126,13 +126,13 @@ func Resolve(email string) (string, error) {
 				return email, nil
 			}
 		}
-		return "", errors.New("Account is not registered. Run yhmcli auth login --account ADDRESS.")
+		return "", errors.New("Account is not registered. Run yhmcli auth setup or yhmcli auth login --account ADDRESS.")
 	}
 	if len(entries) == 1 {
 		return entries[0], nil
 	}
 	if len(entries) == 0 {
-		return "", errors.New("No accounts registered. Run yhmcli auth login --account ADDRESS.")
+		return "", errors.New("No accounts registered. Run yhmcli auth setup or yhmcli auth login --account ADDRESS.")
 	}
 	return "", errors.New("Multiple accounts registered. Specify --account.")
 }
@@ -262,7 +262,7 @@ func status(code int32) error {
 	case 0:
 		return nil
 	case -25300:
-		return errors.New("No saved Keychain credential. Run yhmcli auth login --account ADDRESS.")
+		return errors.New("No saved Keychain credential. Run yhmcli auth setup or yhmcli auth login --account ADDRESS.")
 	case -25299:
 		return errors.New("A Keychain credential already exists. Run yhmcli auth logout --account ADDRESS before adding it again.")
 	case -25308, -25293:

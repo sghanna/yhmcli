@@ -6,10 +6,10 @@
 
 You need an **Apple silicon Mac running macOS 15 or later**. We tested this build on macOS 15.7.4. To check your Mac, open **Apple menu → About This Mac** and look for an Apple M-series chip.
 
-Open the [beta.3 release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.3). Download `SHA256SUMS` and `yhmcli_1.0.0-beta.3_darwin_arm64.tar.gz` into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.
+Open the [beta.4 release](https://github.com/sghanna/yhmcli/releases/tag/v1.0.0-beta.4). Download `SHA256SUMS` and `yhmcli_1.0.0-beta.4_darwin_arm64.tar.gz` into a new folder. In Terminal, type `cd ` with a trailing space, drag that folder in and press Return.
 
 ```sh
-name="yhmcli_1.0.0-beta.3_darwin_arm64"
+name="yhmcli_1.0.0-beta.4_darwin_arm64"
 shasum -a 256 -c SHA256SUMS
 ```
 
@@ -21,7 +21,7 @@ cd "$name"
 ./yhmcli --version
 ```
 
-Expect `yhmcli 1.0.0-beta.3`. This beta uses an ad hoc signature, without an Apple Developer ID or notarization. If macOS declines to run the download, leave the protection in place and use the source option below.
+Expect `yhmcli 1.0.0-beta.4`. This beta uses an ad hoc signature, without an Apple Developer ID or notarization. If macOS declines to run the download, leave the protection in place and use the source option below.
 
 To make the command available outside that folder, first check whether `command -v yhmcli` already finds a copy. If it does, identify it before installing a second one. For a new install, run
 
@@ -39,7 +39,7 @@ The export lasts for this shell. Add the export line to `~/.zshrc` if you want t
 Use Go 1.27.5 or newer and Apple's Command Line Tools for the native Keychain bridge. Check them with `go version` and `xcode-select -p`. Use a normal macOS build with cgo enabled.
 
 ```sh
-go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.3
+go install github.com/sghanna/yhmcli/cmd/yhmcli@v1.0.0-beta.4
 bin="$(go env GOBIN)"
 export PATH="${bin:-$(go env GOPATH)/bin}:$PATH"
 yhmcli --version

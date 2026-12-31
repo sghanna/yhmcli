@@ -50,7 +50,7 @@ If `token` holds the previous token, the next call is
 printf '%s' "$token" | yhmcli mail delta --folder INBOX --token - --top 100 --json --no-write
 ```
 
-This requires UIDONLY and supports up to 250,000 message IDs and a 2 MiB token. It compares separate searches and doesn't download bodies. A token isn't a backup. Keep it out of build logs, shared shells and bug reports.
+This requires UIDONLY and supports up to 250,000 message IDs and a 2 MiB token. An ordinary search response can reach the 1 MiB line limit sooner. It compares separate searches and doesn't download bodies. A token isn't a backup. Keep it out of build logs, shared shells and bug reports.
 
 ## Limit a script
 
