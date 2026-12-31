@@ -16,6 +16,7 @@ import (
 	"github.com/sghanna/yhmcli/internal/mailbox"
 	"github.com/sghanna/yhmcli/internal/message"
 	"github.com/sghanna/yhmcli/internal/model"
+	"github.com/sghanna/yhmcli/internal/setup"
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
 )
@@ -231,6 +232,15 @@ func (t terminal) run(o *model.Options) (model.Row, error) {
 	switch o.Path {
 	case "doctor":
 		return mailbox.Doctor(o.Timeout)
+	case "auth.setup":
+		if o.NoInput || !isTTY(t.in) {
+			return nil, errors.New("start guided setup in an interactive Mac terminal")
+		}
+		address, err := setup.Run(o.Account, o.Timeout)
+		if err != nil {
+			return nil, err
+		}
+		return model.Row{"account": address, "registered": true, "imapVerified": true}, nil
 	case "auth.login":
 		return t.login(o)
 	case "auth.logout":

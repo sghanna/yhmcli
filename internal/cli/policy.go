@@ -58,6 +58,9 @@ func (r *request) settings() error {
 			continue
 		}
 		for _, entry := range strings.Split(value, ",") {
+			if r.Path == "auth.setup" && strings.TrimSpace(entry) == "auth.login" {
+				return errors.New("command outside the allowed set")
+			}
 			if !r.commandNames[strings.TrimSpace(entry)] {
 				return errors.New("unknown command or group in disable-commands; use exact dotted command names from --help")
 			}
@@ -288,7 +291,7 @@ func effectsOf(o *model.Options) effects {
 		return effects{change: true, send: true}
 	case "mail.reply", "mail.forward":
 		return effects{change: true, send: !o.Draft}
-	case "auth.login", "auth.logout", "mail.mark", "mail.flag", "mail.move", "mail.delete", "mail.folders.create", "mail.folders.rename", "mail.drafts.create", "mail.drafts.update", "mail.drafts.attach", "mail.drafts.delete":
+	case "auth.setup", "auth.login", "auth.logout", "mail.mark", "mail.flag", "mail.move", "mail.delete", "mail.folders.create", "mail.folders.rename", "mail.drafts.create", "mail.drafts.update", "mail.drafts.attach", "mail.drafts.delete":
 		return effects{change: true}
 	case "mail.get":
 		return effects{file: o.Out != ""}

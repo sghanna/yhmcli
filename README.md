@@ -7,7 +7,7 @@ Find a receipt, catch up on unread mail or prepare a reply without leaving your 
 >
 > Thanks for trying it early. Start with the offline example below. We tested this release with simulated mail servers and Apple Mail fixtures. An earlier build also read a synced Yahoo inbox through Apple Mail. Direct Yahoo sign-in, mailbox changes and delivery still need end-to-end testing. Use a test account for changes and your usual mail app for anything important.
 
-[Install](#install) · [First five messages](#read-your-first-five-messages) · [All 30 commands](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) · [Give feedback](#help-test-the-beta)
+[Install](#install) · [First five messages](#read-your-first-five-messages) · [Command reference](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md) · [Give feedback](#help-test-the-beta)
 
 ## Follow a conversation across folders
 
@@ -56,6 +56,8 @@ That's a complete first run. Nothing was saved or sent. You can use `--dry-run` 
 | --- | --- | --- |
 | Read, search or check attachments in a synced Yahoo account | [Apple Mail](docs/authentication.md#apple-mail) | Mail open on this Mac and permission to control it |
 | Work directly with Yahoo, including organizing, drafts and sending | [Direct Yahoo](docs/authentication.md#direct-yahoo) | A Yahoo app password and macOS Keychain |
+
+**Building from this branch on a Mac?** Run `yhmcli auth setup` for a guided sign-in. The window walks you through [creating a Yahoo app password](docs/authentication.md#guided-mac-setup) and saves it in macOS Keychain after Yahoo accepts it. The downloadable beta.3 uses `auth login` in Terminal.
 
 Direct Yahoo is the default. The Apple Mail connection is read-only for your mailbox. You choose one account at a time. A failed Apple Mail request never switches to direct sign-in.
 

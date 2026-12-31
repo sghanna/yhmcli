@@ -35,7 +35,7 @@ func run(t *testing.T, want int, args ...string) string {
 func TestAllCommandPaths(t *testing.T) {
 	clean(t)
 	cases := []string{
-		"version", "doctor", "whoami", "auth list", "auth status --check", "auth login", "auth logout",
+		"version", "doctor", "whoami", "auth list", "auth status --check", "auth login", "auth setup", "auth logout",
 		"mail list", "mail search snow", "mail batch --id a,b", "mail get A", "mail attachments A", "mail thread X", "mail delta --token -",
 		"mail mark A --read", "mail flag A", "mail move A Archive", "mail delete A", "mail folders list", "mail folders create -n Saved", "mail folders rename Old -n New",
 		"mail drafts list", "mail drafts create", "mail drafts update A -s Note", "mail drafts attach A missing", "mail drafts delete A", "mail drafts send A",
@@ -75,7 +75,7 @@ func TestAllCommandPaths(t *testing.T) {
 			}
 		}
 	}
-	if len(seen) != 29 {
+	if len(seen) != 30 {
 		t.Fatal(len(seen))
 	}
 }

@@ -19,6 +19,10 @@ The [macOS Automation grant](https://support.apple.com/guide/mac-help/mchl078175
 - The password goes into macOS Keychain under `com.github.sghanna.yhmcli.app-password.v1`. The address is the item key. The account registry under `~/.config/yhmcli/accounts.json` contains addresses. When yhmcli writes the registry, it restricts the directory and file to the owner. Reading an existing registry leaves its permissions unchanged. Local privileged software and password copies in memory remain risks.
 - To disconnect, use [the sign-out steps](authentication.md#disconnect). Local logout and server-side revocation are separate. If the registry update fails, retry logout with the exact address to clear a potential orphaned Keychain item.
 
+### Guided sign-in on Mac
+
+The embedded setup page runs in a nonpersistent WebKit view. Its only browser action opens the fixed Yahoo Security link in the default browser when requested. The page accepts the generated app password in a masked field. It clears the field on submission and passes the address and code to the local client in memory. The client verifies IMAP before storing the code. Clipboard history, browser extensions on Yahoo’s site and privileged local software can still expose a copied password. The HTML file on disk is a sample-only demonstration.
+
 ## Message handling
 
 Review recipients, blind copies, sender, message text and attachments before delivery. A preview is informational. A later command can see different file bytes or a changed draft. The program does not retry a send. If delivery may have succeeded, check Sent before another attempt.

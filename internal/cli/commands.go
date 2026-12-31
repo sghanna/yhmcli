@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/pflag"
 )
 
-const Version = "1.0.0-beta.3"
+const Version = "1.0.0-beta.3+mac-setup"
 
 type request struct {
 	model.Options
@@ -111,6 +111,7 @@ func commandTree(r *request, invoke func() error) *cobra.Command {
 	leaf(root, "doctor", "Check Yahoo's TLS and mail capabilities without signing in")
 	leaf(root, "whoami", "Show the selected account")
 	auth := group(root, "auth", "Connect, check or disconnect accounts")
+	leaf(auth, "setup", "Connect Yahoo in a guided Mac window and save the app password in Keychain")
 	leaf(auth, "login", "Verify a Yahoo app password and save it in macOS Keychain")
 	leaf(auth, "list", "List locally registered accounts or check the selected Mail account")
 	leaf(auth, "status", "Check account configuration").Flags().BoolVar(&r.Check, "check", false, "Also verify direct sign-in or the selected Mail configuration")

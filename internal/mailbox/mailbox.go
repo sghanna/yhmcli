@@ -333,6 +333,7 @@ func expandSet(spec string, limit int) ([]uint32, error) {
 }
 func (b *box) search(terms []string, top int, oldest bool, cursor uint32) ([]uint32, error) {
 	out := []uint32{}
+	usePartial := b.caps["PARTIAL"]
 	for top == 0 || len(out) < top {
 		count := b.limit
 		if top > 0 && top-len(out) < count {
@@ -351,7 +352,7 @@ func (b *box) search(terms []string, top int, oldest bool, cursor uint32) ([]uin
 		}
 		cmd := "UID SEARCH "
 		page := ""
-		if b.caps["PARTIAL"] {
+		if usePartial {
 			direction := "-"
 			if oldest {
 				direction = ""
@@ -392,40 +393,46 @@ func (b *box) search(terms []string, top int, oldest bool, cursor uint32) ([]uin
 		}
 		ids := []uint32{}
 		found := false
+		ordinary := false
 		for _, r := range rows {
 			if strings.Contains(strings.ToUpper(r.text), "[MESSAGELIMIT") {
 				return nil, errors.New("Yahoo truncated this search. Narrow the date range.")
 			}
-			if b.caps["PARTIAL"] {
-				if strings.HasPrefix(strings.ToUpper(r.text), "* ESEARCH ") {
-					m := partialPattern.FindStringSubmatch(r.text)
-					if found || m == nil || m[1] != b.c.tagName() || (m[2] != "" && !samePartialRange(m[2], page)) {
-						return nil, errors.New("Unexpected Yahoo search page. Results may be incomplete.")
-					}
-					// RFC 9394 uses PARTIAL (range NIL). Accept a bare, correctly
-					// correlated UID response too, but never ignore unknown items.
-					if m[2] == "" {
-						found = true
-						continue
-					}
+			if strings.EqualFold(r.text, "* ESEARCH") || strings.HasPrefix(strings.ToUpper(r.text), "* ESEARCH ") {
+				if !usePartial || found {
+					return nil, errors.New("Unexpected Yahoo search page. Results may be incomplete.")
+				}
+				m := partialPattern.FindStringSubmatch(r.text)
+				if m == nil || m[1] != b.c.tagName() || (m[2] != "" && !samePartialRange(m[2], page)) {
+					return nil, errors.New("Unexpected Yahoo search page. Results may be incomplete.")
+				}
+				if m[2] != "" {
 					ids, e = expandSet(m[3], count)
 					if e != nil {
 						return nil, e
 					}
-					found = true
 				}
+				found = true
 			} else if strings.EqualFold(r.text, "* SEARCH") || strings.HasPrefix(strings.ToUpper(r.text), "* SEARCH ") {
+				if found && !ordinary {
+					return nil, errors.New("Unexpected Yahoo search page. Results may be incomplete.")
+				}
 				v := strings.Fields(r.text)[2:]
-				if len(v) > maxUIDs-len(ids) {
-					return nil, errors.New("Search exceeds the message safety limit.")
+				if len(r.literals) != 0 || len(v) > maxUIDs-len(ids) {
+					return nil, errors.New("Invalid or oversized search response.")
 				}
-				if len(v) > 0 {
-					part, err := expandSet(strings.Join(v, ","), maxUIDs-len(ids))
-					if err != nil {
-						return nil, err
+				for _, token := range v {
+					// SEARCH uses individual nz-number UIDs, never sequence sets.
+					if token == "" || token[0] < '1' || token[0] > '9' || strings.Trim(token, "0123456789") != "" {
+						return nil, errors.New("Invalid UID in search response.")
 					}
-					ids = append(ids, part...)
+					u, err := strconv.ParseUint(token, 10, 32)
+					if err != nil {
+						return nil, errors.New("Invalid UID in search response.")
+					}
+					ids = append(ids, uint32(u))
 				}
+				ordinary = true
 				found = true
 			}
 		}
@@ -448,11 +455,19 @@ func (b *box) search(terms []string, top int, oldest bool, cursor uint32) ([]uin
 				return nil, errors.New("Duplicate UID in search response.")
 			}
 		}
+		if usePartial && ordinary {
+			// Yahoo can answer RETURN PARTIAL with ordinary SEARCH. Its
+			// completeness and requested ordering are then ambiguous. Retry
+			// the same criteria once using conventional UID SEARCH; never use
+			// the ambiguous page as a cursor or as an empty successful result.
+			usePartial = false
+			continue
+		}
 		out = append(out, ids...)
 		if len(out) > maxUIDs {
 			return nil, errors.New("Search exceeds the 250,000-message snapshot limit.")
 		}
-		if !b.caps["PARTIAL"] || len(ids) < count {
+		if !usePartial || len(ids) < count {
 			break
 		}
 		cursor = out[len(out)-1]

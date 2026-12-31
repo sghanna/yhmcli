@@ -32,6 +32,30 @@ You can list folders, drafts and messages, search a folder, read messages, batch
 
 Use this route for direct IMAP reads and SMTP submission. It requires a Yahoo-issued app password. Eligibility varies. If Yahoo doesn't offer one, use Apple Mail for reading.
 
+### Guided Mac setup
+
+In a build that includes `auth setup`, run the following from an interactive terminal. The beta.3 release still uses the [Terminal steps](#terminal-setup) below.
+
+```sh
+yhmcli auth setup
+```
+
+1. Choose **Open Yahoo Security**. Sign in to Yahoo in your usual browser. In **External connections**, expand **App passwords** and choose **Create app password**. [Yahoo explains eligibility and revocation](https://help.yahoo.com/kb/account/sln15241.html).
+2. Name the app **yhmcli**, choose **Generate password**, then **Copy**. You can also type the generated code to avoid leaving it on the clipboard.
+3. Return to the setup window. Choose **I have my app password**. Enter your full Yahoo address and the generated code. Choose **Connect Yahoo**. Keep your regular password on Yahoo’s site.
+4. When sign-in succeeds, close the setup window. Choose **Done** on Yahoo’s page. If you copied the password, replace it on the clipboard and check any clipboard manager you use.
+
+The local window uses a temporary WebKit session. It does not run a web server, read browser tabs or collect cookies. It verifies IMAP and saves the credential without opening any message. A successful login does not test search, changes or delivery. To check access, run
+
+```sh
+yhmcli auth status --check --no-write --no-send
+yhmcli mail list --top 1 --no-write --no-send --select id
+```
+
+An app password may also permit changes and sending. These flags limit this invocation only. To select one address in advance, use `--account you@yahoo.com`. An existing registration stays in place. Use `auth status --check` for that account.
+
+### Terminal setup
+
 1. In a fresh terminal, run `yhmcli doctor --json`. This verifies encrypted connections to Yahoo without sending credentials. Seeing `"authenticated":false` is expected.
 2. Check [Yahoo's app password instructions](https://help.yahoo.com/kb/account/sln15241.html). Generate a separate password named for yhmcli if the option is available.
 3. Replace the sample address and run the next commands in an interactive terminal. Enter the **app password** at the hidden prompt. Your normal Yahoo password should stay out of yhmcli. Never pass either password as an argument, an environment variable or a message to an assistant.

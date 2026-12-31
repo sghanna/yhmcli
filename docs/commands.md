@@ -56,7 +56,7 @@ IDs belong to an account and backend. IMAP IDs begin with `y1.` and include fold
 | `--wrap-untrusted` | Escape and wrap external text fields and stderr warnings in `<untrusted>` tags |
 | `--dry-run` | Preview arguments offline without credentials, network calls or writes |
 | `--force` | Explicitly confirm a change or send |
-| `--no-write` | Block mailbox changes, downloads, login, logout and sends |
+| `--no-write` | Block mailbox changes, downloads, setup, login, logout and sends |
 | `--no-send` | Block SMTP submission while permitting drafts and other changes |
 | `--no-input` | Disable CLI prompts |
 | `--enable-commands-exact PATHS` | Permit only the specified comma-separated command paths |
@@ -126,6 +126,14 @@ Direct mode resolves the selected local account without logging in. Apple Mail m
 ## Authentication
 
 See [authentication](authentication.md) for the complete setup procedure. These preview examples do not register or remove credentials.
+
+### `auth setup`
+
+```sh
+yhmcli auth setup --dry-run
+```
+
+Remove `--dry-run` in an interactive Mac terminal to start the [guided window](authentication.md#guided-mac-setup). Direct mode only. The optional `--account` or `YHMCLI_ACCOUNT` fixes the address. Setup checks Yahoo IMAP before saving a new credential in Keychain. It refuses existing registrations. The window requires input and local writes. Disabling `auth.login` also blocks `auth.setup`. For an exact allowlist, specify `auth.setup` explicitly.
 
 ### `auth login`
 
